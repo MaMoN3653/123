@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ГУСЬ · Игорь</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; user-select:none; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; overflow:hidden; font-family:'Georgia','Times New Roman',serif; }
+  body { background:#07090d; display:flex; justify-content:center; align-items:center; padding:10px; }
+  body::before {
+    content:''; position:fixed; inset:0;
+    background:
+      radial-gradient(ellipse at 50% 0%, rgba(184,134,11,0.08), transparent 60%),
+      radial-gradient(ellipse at 50% 100%, rgba(181,78,46,0.06), transparent 60%);
+    pointer-events:none; z-index:0;
+  }
+  .game-container {
+    position:relative; z-index:1;
+    width:100%; max-width:780px; height:100vh; max-height:100vh;
+    display:flex; flex-direction:column; gap:10px; padding:10px;
+  }
+  .illustration {
+    flex:0 0 auto; height:30vh; min-height:130px; max-height:240px;
+    background:#0d1015; border-radius:18px; overflow:hidden; position:relative;
+    border:1px solid #3a3228;
+    box-shadow:0 0 0 1px rgba(184,134,11,0.12),0 10px 30px rgba(0,0,0,0.7),inset 0 0 60px rgba(0,0,0,0.6);
+    animation:fadeIn 0.7s ease;
+  }
+  .illustration svg { width:100%; height:100%; display:block; }
+  .illustration::after {
+    content:''; position:absolute; inset:0;
+    background:radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.55) 100%);
+    pointer-events:none;
+  }
+  .text-wrap {
+    flex:1 1 auto; display:flex; align-items:center; justify-content:center;
+    min-height:0; overflow:hidden; animation:fadeIn 0.7s ease;
+  }
+  .text-panel {
+    width:100%; max-height:100%; overflow-y:auto;
+    background:linear-gradient(160deg,#11151c 0%,#0a0d12 100%);
+    border-radius:16px; padding:16px 20px; border-left:4px solid #b8860b;
+    box-shadow:0 0 0 1px rgba(184,134,11,0.1),inset 0 1px 0 rgba(255,220,150,0.05),inset 0 -20px 40px rgba(0,0,0,0.4);
+    color:#e8dfcd; font-size:clamp(0.9rem,2.3vw,1.08rem); line-height:1.5;
+    letter-spacing:0.2px; text-shadow:0 1px 3px rgba(0,0,0,0.9);
+    scrollbar-width:thin; scrollbar-color:#4a3f33 transparent;
+  }
+  .text-panel::-webkit-scrollbar { width:5px; }
+  .text-panel::-webkit-scrollbar-thumb { background:#4a3f33; border-radius:3px; }
+  .text-panel b { color:#ebc891; font-weight:bold; }
+  .text-panel i { color:#c9a87c; }
+  .text-panel .em { color:#b54e2e; font-weight:bold; }
+  .cursor {
+    display:inline-block; width:2px; height:1em; background:#ebc891;
+    margin-left:2px; vertical-align:text-bottom; animation:blink 0.8s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity:0; } }
+  .actions {
+    flex:0 0 auto; display:flex; flex-wrap:wrap; gap:10px;
+    justify-content:center; padding-bottom:2px;
+  }
+  .btn {
+    flex:1 1 auto; min-width:130px;
+    background:linear-gradient(180deg,#2e2820,#1f1a13);
+    border:1px solid #5e4e3a; border-radius:50px; padding:12px 16px;
+    font-family:'Georgia',serif; font-size:clamp(0.82rem,1.9vw,0.98rem); font-weight:bold;
+    color:#ebdfc9; cursor:pointer;
+    box-shadow:0 4px 0 #0c0906,0 6px 16px rgba(0,0,0,0.5),inset 0 1px 0 rgba(255,220,150,0.08);
+    transition:transform 0.08s,box-shadow 0.08s,background 0.15s;
+    letter-spacing:0.4px; text-shadow:0 1px 2px black; animation:fadeIn 0.5s ease;
+  }
+  .btn:hover {
+    background:linear-gradient(180deg,#3d3528,#2a241b); transform:translateY(-2px);
+    box-shadow:0 6px 0 #0c0906,0 10px 22px rgba(0,0,0,0.6),inset 0 1px 0 rgba(255,220,150,0.12);
+  }
+  .btn:active { transform:translateY(3px); box-shadow:0 1px 0 #0c0906,0 3px 8px rgba(0,0,0,0.5); }
+
+  .runner-wrap {
+    display:none; flex:1 1 auto; min-height:0;
+    background:#0a0d12; border-radius:16px; overflow:hidden;
+    border:1px solid #3a3228; position:relative;
+    box-shadow:inset 0 0 40px rgba(0,0,0,0.8);
+  }
+  .runner-wrap.active { display:flex; flex-direction:column; }
+
+  .runner-hud {
+    flex:0 0 auto; display:flex; justify-content:space-between;
+    padding:6px 14px; font-size:clamp(0.75rem,1.8vw,0.9rem);
+    color:#d6c7a8; text-shadow:0 1px 2px black;
+    background:rgba(0,0,0,0.4); border-bottom:1px solid #2a2218;
+    letter-spacing:0.5px;
+  }
+  .runner-hud .lives { color:#e6b422; letter-spacing:2px; }
+  .runner-hud .score { color:#b54e2e; font-weight:bold; }
+
+  #runnerCanvas {
+    flex:1 1 auto; width:100%; height:100%; display:block;
+    touch-action:none; cursor:pointer; background:#08090c;
+  }
+
+  .runner-msg {
+    position:absolute; inset:0; display:none;
+    flex-direction:column; justify-content:center; align-items:center;
+    gap:14px; background:rgba(5,7,10,0.85); z-index:5;
+    text-align:center; padding:20px;
+  }
+  .runner-msg.show { display:flex; }
+  .runner-msg h3 { color:#ebc891; font-size:clamp(1.1rem,3vw,1.5rem); text-shadow:0 2px 6px black; }
+  .runner-msg p { color:#c9a87c; font-size:clamp(0.85rem,2vw,1rem); max-width:340px; line-height:1.5; }
+  .runner-msg .btn { min-width:160px; flex:0 0 auto; }
+
+  .runner-controls {
+    position:absolute; bottom:10px; left:0; right:0;
+    display:flex; justify-content:center; gap:12px; z-index:3;
+    pointer-events:none;
+  }
+  .runner-controls .rc-btn {
+    pointer-events:auto;
+    width:52px; height:52px; border-radius:50%;
+    background:rgba(184,134,11,0.2); border:2px solid #b8860b;
+    color:#ebc891; font-size:1.4rem; display:flex; justify-content:center; align-items:center;
+    cursor:pointer; backdrop-filter:blur(4px);
+    transition:transform 0.06s, background 0.1s;
+    box-shadow:0 4px 12px rgba(0,0,0,0.6);
+  }
+  .runner-controls .rc-btn:active { transform:scale(0.9); background:rgba(184,134,11,0.45); }
+
+  @keyframes fadeIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+  @media (max-height:560px) {
+    .illustration { height:24vh; min-height:100px; }
+    .game-container { gap:8px; padding:8px; }
+    .btn { padding:9px 12px; }
+    .runner-controls .rc-btn { width:44px; height:44px; font-size:1.2rem; }
+  }
+</style>
+</head>
+<body>
+<div class="game-container">
+  <div class="illustration" id="illustration"></div>
+
+  <div class="text-wrap">
+    <div class="text-panel" id="textPanel">
+      <span id="storyText"></span><span class="cursor" id="cursor"></span>
+    </div>
+  </div>
+
+  <div class="runner-wrap" id="runnerWrap">
+    <div class="runner-hud">
+      <span class="lives" id="runnerLives">❤❤❤</span>
+      <span class="score">Дистанция: <span id="runnerScore">0</span> м</span>
+    </div>
+    <canvas id="runnerCanvas"></canvas>
+    <div class="runner-controls">
+      <div class="rc-btn" id="btnLeft">◀</div>
+      <div class="rc-btn" id="btnRight">▶</div>
+    </div>
+    <div class="runner-msg" id="runnerMsg">
+      <h3 id="runnerMsgTitle">Беги!</h3>
+      <p id="runnerMsgText">Стрелки / свайпы — переключение путей. Уворачивайся от цыган и поездов!</p>
+      <button class="btn" id="runnerMsgBtn">Поехали</button>
+    </div>
+  </div>
+
+  <div class="actions" id="actions"></div>
+</div>
+
+<script>
+/* ================= ИЛЛЮСТРАЦИИ ================= */
+const illustrations = {
+  intro: `<svg viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="sky1" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#141a24"/><stop offset="100%" stop-color="#1e2430"/>
+      </linearGradient>
+      <radialGradient id="moon" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0%" stop-color="#f5e7c8"/><stop offset="70%" stop-color="#d4b483"/><stop offset="100%" stop-color="#b89660" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <rect width="800" height="300" fill="url(#sky1)"/>
+    <circle cx="140" cy="70" r="38" fill="url(#moon)" opacity="0.9"/>
+    <circle cx="140" cy="70" r="30" fill="#e8d5a8" opacity="0.3"/>
+    <path d="M 0 240 L 800 220 L 800 260 L 0 280 Z" fill="#22201b"/>
+    <line x1="0" y1="238" x2="800" y2="218" stroke="#6b5a44" stroke-width="2"/>
+    <line x1="0" y1="248" x2="800" y2="228" stroke="#b8860b" stroke-width="3" stroke-dasharray="14 12" opacity="0.45"/>
+    <line x1="0" y1="258" x2="800" y2="238" stroke="#6b5a44" stroke-width="2"/>
+    <rect x="180" y="150" width="6" height="90" fill="#0f1218"/>
+    <rect x="600" y="140" width="6" height="80" fill="#0f1218"/>
+    <line x1="183" y1="160" x2="150" y2="150" stroke="#0f1218" stroke-width="3"/>
+    <line x1="603" y1="150" x2="636" y2="140" stroke="#0f1218" stroke-width="3"/>
+    <g>
+      <ellipse cx="400" cy="245" rx="26" ry="7" fill="#000" opacity="0.4"/>
+      <circle cx="400" cy="170" r="18" fill="#c9a87c"/>
+      <path d="M 382 192 L 390 245 L 410 245 L 418 192 Z" fill="#3b2e22"/>
+      <rect x="389" y="148" width="22" height="24" rx="9" fill="#5c4b36"/>
+      <path d="M 375 172 L 388 165 L 388 182 L 375 188 Z" fill="#4d3e2c"/>
+      <path d="M 425 172 L 412 165 L 412 182 L 425 188 Z" fill="#4d3e2c"/>
+    </g>
+    <text x="620" y="120" font-family="Georgia" font-size="17" fill="#8a7a60" font-style="italic" opacity="0.8">«Сократить путь...»</text>
+  </svg>`,
+  capture: `<svg viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <radialGradient id="dark1" cx="0.5" cy="0.55" r="0.7">
+        <stop offset="0%" stop-color="#1a1e28"/><stop offset="100%" stop-color="#05070a"/>
+      </radialGradient>
+    </defs>
+    <rect width="800" height="300" fill="url(#dark1)"/>
+    <path d="M 250 300 L 300 180 L 340 200 L 330 300 Z" fill="#0d0a08" opacity="0.9"/>
+    <path d="M 550 300 L 500 180 L 460 200 L 470 300 Z" fill="#0d0a08" opacity="0.9"/>
+    <path d="M 200 260 L 280 150 L 310 170 L 250 280 Z" fill="#14100c" opacity="0.85"/>
+    <path d="M 600 260 L 520 150 L 490 170 L 550 280 Z" fill="#14100c" opacity="0.85"/>
+    <circle cx="400" cy="150" r="30" fill="#b38b5b"/>
+    <ellipse cx="388" cy="145" rx="4" ry="5" fill="#2a1a0e"/>
+    <ellipse cx="412" cy="145" rx="4" ry="5" fill="#2a1a0e"/>
+    <path d="M 388 165 Q 400 172 412 165" stroke="#5a3a1e" stroke-width="2.5" fill="none"/>
+    <path d="M 350 190 Q 400 170 450 190 L 460 240 L 340 240 Z" fill="#2d241b"/>
+    <path d="M 330 200 Q 300 190 290 210 Q 310 215 330 215" fill="#6b4a32" stroke="#4a2e1c" stroke-width="1.5"/>
+    <path d="M 470 200 Q 500 190 510 210 Q 490 215 470 215" fill="#6b4a32" stroke="#4a2e1c" stroke-width="1.5"/>
+    <text x="400" y="280" font-family="Georgia" font-size="20" fill="#b54e2e" text-anchor="middle" font-style="italic" opacity="0.9">«Попался, гусь!»</text>
+  </svg>`,
+  restaurant: `<svg viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice">
+    <rect width="800" height="300" fill="#0a0c10"/>
+    <rect x="180" y="30" width="440" height="80" rx="10" fill="#3d1616" stroke="#b8860b" stroke-width="2"/>
+    <text x="400" y="82" font-family="Georgia" font-size="46" fill="#ebc891" text-anchor="middle" font-weight="bold" letter-spacing="8">СМАК</text>
+    <rect x="280" y="150" width="240" height="120" rx="8" fill="#14100c" stroke="#4a3a26" stroke-width="2"/>
+    <ellipse cx="400" cy="210" rx="50" ry="34" fill="#2e1e12"/>
+    <ellipse cx="400" cy="200" rx="34" ry="20" fill="#6b3e1e"/>
+    <path d="M 370 190 L 340 160 L 355 195 Z" fill="#b8860b" opacity="0.5"/>
+    <path d="M 430 190 L 460 160 L 445 195 Z" fill="#b8860b" opacity="0.5"/>
+    <circle cx="388" cy="198" r="3" fill="#e8c080"/>
+    <circle cx="412" cy="198" r="3" fill="#e8c080"/>
+    <path d="M 380 150 Q 375 130 385 115" stroke="#3a3028" stroke-width="2" fill="none" opacity="0.6"/>
+    <path d="M 400 145 Q 398 120 408 105" stroke="#3a3028" stroke-width="2" fill="none" opacity="0.6"/>
+    <path d="M 420 150 Q 425 130 415 115" stroke="#3a3028" stroke-width="2" fill="none" opacity="0.6"/>
+    <text x="400" y="292" font-family="Georgia" font-size="15" fill="#b8860b" text-anchor="middle" opacity="0.7">✦ здесь готовят «гуся» ✦</text>
+  </svg>`,
+  escape: `<svg viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="sky2" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#05070a"/><stop offset="60%" stop-color="#151a22"/><stop offset="100%" stop-color="#1e2530"/>
+      </linearGradient>
+    </defs>
+    <rect width="800" height="300" fill="url(#sky2)"/>
+    <path d="M 0 300 L 0 220 Q 60 180 120 230 Q 180 200 240 250 L 240 300 Z" fill="#0d1210"/>
+    <path d="M 800 300 L 800 210 Q 740 170 680 230 Q 620 190 560 250 L 560 300 Z" fill="#0d1210"/>
+    <g transform="translate(480,120)">
+      <circle cx="0" cy="0" r="20" fill="#c9a87c"/>
+      <path d="M -18 20 L -25 70 L 5 78 L 20 30 Z" fill="#2d241b"/>
+      <path d="M -10 75 L -35 110" stroke="#2d241b" stroke-width="9" stroke-linecap="round"/>
+      <path d="M 5 78 L 30 100" stroke="#2d241b" stroke-width="9" stroke-linecap="round"/>
+      <path d="M 15 30 L 55 10" stroke="#2d241b" stroke-width="7" stroke-linecap="round"/>
+      <path d="M -15 35 L -50 55" stroke="#2d241b" stroke-width="7" stroke-linecap="round"/>
+    </g>
+    <circle cx="400" cy="200" r="3" fill="#6b5a44" opacity="0.4"/>
+    <circle cx="360" cy="215" r="3" fill="#6b5a44" opacity="0.3"/>
+    <circle cx="320" cy="228" r="3" fill="#6b5a44" opacity="0.2"/>
+    <text x="200" y="90" font-family="Georgia" font-size="26" fill="#b8860b" font-style="italic" opacity="0.85">свобода...</text>
+  </svg>`,
+  // Сцена с Александрой: девушка ждёт на станции
+  savior: `<svg viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="dawn" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#1e2a3a"/><stop offset="55%" stop-color="#3a3550"/><stop offset="100%" stop-color="#5a4a3a"/>
+      </linearGradient>
+      <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0%" stop-color="#f5d78e"/><stop offset="100%" stop-color="#e6b422" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+    <rect width="800" height="300" fill="url(#dawn)"/>
+    <circle cx="640" cy="80" r="55" fill="url(#sun)" opacity="0.85"/>
+    <circle cx="640" cy="80" r="30" fill="#f0d090" opacity="0.5"/>
+    <path d="M 0 230 L 800 230 L 800 300 L 0 300 Z" fill="#1f1b15"/>
+    <rect x="250" y="120" width="220" height="110" rx="6" fill="#2e2a24" stroke="#4a3f33" stroke-width="2"/>
+    <rect x="280" y="140" width="45" height="60" rx="3" fill="#4a3f33"/>
+    <rect x="350" y="140" width="45" height="60" rx="3" fill="#4a3f33"/>
+    <rect x="420" y="140" width="35" height="60" rx="3" fill="#4a3f33"/>
+    <text x="360" y="105" font-family="Georgia" font-size="20" fill="#d4c5a9" text-anchor="middle" letter-spacing="4">СТАНЦИЯ</text>
+    <!-- Александра ждёт -->
+    <g transform="translate(560,180)">
+      <circle cx="0" cy="0" r="16" fill="#d4a87c"/>
+      <!-- волосы -->
+      <path d="M -14 -6 Q -16 -20 0 -20 Q 16 -20 14 -6 Q 16 4 12 12 L -12 12 Q -16 4 -14 -6 Z" fill="#5a2e1a"/>
+      <!-- тело, платье -->
+      <path d="M -14 16 L -20 70 L 20 70 L 14 16 Z" fill="#7a3e5a"/>
+      <!-- руки -->
+      <path d="M -14 22 L -26 40" stroke="#d4a87c" stroke-width="6" stroke-linecap="round"/>
+      <path d="M 14 22 L 26 40" stroke="#d4a87c" stroke-width="6" stroke-linecap="round"/>
+      <!-- ноги -->
+      <path d="M -6 70 L -8 92" stroke="#2d241b" stroke-width="6" stroke-linecap="round"/>
+      <path d="M 6 70 L 8 92" stroke="#2d241b" stroke-width="6" stroke-linecap="round"/>
+      <!-- глаза -->
+      <circle cx="-4" cy="-2" r="1.5" fill="#2a1a0e"/>
+      <circle cx="4" cy="-2" r="1.5" fill="#2a1a0e"/>
+    </g>
+    <text x="400" y="285" font-family="Georgia" font-size="15" fill="#b8860b" text-anchor="middle" opacity="0.7" font-style="italic">Александра ждёт...</text>
+  </svg>`,
+  baked: `<svg viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <radialGradient id="oven" cx="0.5" cy="0.55" r="0.6">
+        <stop offset="0%" stop-color="#3a1e10"/><stop offset="100%" stop-color="#0a0604"/>
+      </radialGradient>
+    </defs>
+    <rect width="800" height="300" fill="url(#oven)"/>
+    <ellipse cx="400" cy="200" rx="170" ry="70" fill="#1f1510"/>
+    <ellipse cx="400" cy="190" rx="140" ry="55" fill="#2e1e12"/>
+    <ellipse cx="400" cy="180" rx="95" ry="45" fill="#6b3e1e"/>
+    <ellipse cx="400" cy="172" rx="80" ry="34" fill="#8a4e20"/>
+    <ellipse cx="400" cy="165" rx="60" ry="24" fill="#a85a24"/>
+    <path d="M 330 155 L 280 120 L 300 160 Z" fill="#7a3e18"/>
+    <path d="M 470 155 L 520 120 L 500 160 Z" fill="#7a3e18"/>
+    <path d="M 360 130 Q 355 100 370 85" stroke="#5a3a2a" stroke-width="3" fill="none" opacity="0.5"/>
+    <path d="M 400 125 Q 398 90 410 75" stroke="#5a3a2a" stroke-width="3" fill="none" opacity="0.5"/>
+    <path d="M 440 130 Q 448 100 435 85" stroke="#5a3a2a" stroke-width="3" fill="none" opacity="0.5"/>
+    <circle cx="380" cy="165" r="4" fill="#d4a373" opacity="0.7"/>
+    <circle cx="420" cy="165" r="4" fill="#d4a373" opacity="0.7"/>
+    <text x="400" y="285" font-family="Georgia" font-size="20" fill="#b54e2e" text-anchor="middle" font-style="italic" opacity="0.9">«СМАК» остался доволен...</text>
+  </svg>`
+};
+
+/* ================= СОСТОЯНИЕ ================= */
+const state = {
+  typing:false, typeTimeout:null,
+  runnerActive:false, runnerDone:false,
+  lives:3, score:0,
+  currentLane:1,
+  obstacles:[], spawnTimer:0, speed:2.2,
+  animId:null, lastTime:0,
+  invuln:0
+};
+
+const illustrationDiv = document.getElementById('illustration');
+const storyText = document.getElementById('storyText');
+const cursor = document.getElementById('cursor');
+const actionsDiv = document.getElementById('actions');
+const textPanel = document.getElementById('textPanel');
+const runnerWrap = document.getElementById('runnerWrap');
+const runnerCanvas = document.getElementById('runnerCanvas');
+const runnerCtx = runnerCanvas.getContext('2d');
+const runnerLives = document.getElementById('runnerLives');
+const runnerScore = document.getElementById('runnerScore');
+const runnerMsg = document.getElementById('runnerMsg');
+const runnerMsgTitle = document.getElementById('runnerMsgTitle');
+const runnerMsgText = document.getElementById('runnerMsgText');
+const runnerMsgBtn = document.getElementById('runnerMsgBtn');
+const btnLeft = document.getElementById('btnLeft');
+const btnRight = document.getElementById('btnRight');
+
+/* ================= ПЕЧАТАЮЩИЙСЯ ТЕКСТ ================= */
+function typeText(html, speed = 18) {
+  if (state.typeTimeout) clearTimeout(state.typeTimeout);
+  state.typing = true;
+  cursor.style.display = 'inline-block';
+  const tokens = [];
+  let i = 0;
+  while (i < html.length) {
+    if (html[i] === '<') {
+      let end = html.indexOf('>', i);
+      if (end === -1) end = html.length - 1;
+      tokens.push({ type:'tag', value:html.slice(i, end+1) });
+      i = end + 1;
+    } else {
+      let end = html.indexOf('<', i);
+      if (end === -1) end = html.length;
+      const text = html.slice(i, end);
+      for (const ch of text) tokens.push({ type:'char', value:ch });
+      i = end;
+    }
+  }
+  storyText.innerHTML = '';
+  let idx = 0, buffer = '';
+  function step() {
+    if (idx >= tokens.length) {
+      state.typing = false;
+      cursor.style.display = 'none';
+      return;
+    }
+    const token = tokens[idx];
+    if (token.type === 'tag') {
+      buffer += token.value;
+      storyText.innerHTML = buffer;
+      idx++; step(); return;
+    }
+    buffer += token.value;
+    storyText.innerHTML = buffer;
+    idx++;
+    textPanel.scrollTop = textPanel.scrollHeight;
+    let delay = speed;
+    if ('.!?'.includes(token.value)) delay = speed * 7;
+    else if (',;:—'.includes(token.value)) delay = speed * 3;
+    else if (token.value === ' ') delay = speed * 0.6;
+    state.typeTimeout = setTimeout(step, delay);
+  }
+  step();
+}
+
+/* ================= ИНТЕРФЕЙС ================= */
+function renderIllustration(key) { illustrationDiv.innerHTML = illustrations[key] || illustrations.intro; }
+function clearActions() { actionsDiv.innerHTML = ''; }
+function addButton(label, cb) {
+  const btn = document.createElement('button');
+  btn.className = 'btn';
+  btn.textContent = label;
+  btn.addEventListener('click', cb);
+  actionsDiv.appendChild(btn);
+}
+
+/* ================= УПРАВЛЕНИЕ РАННЕРОМ ================= */
+function moveLane(dir) {
+  if (!state.runnerActive || state.runnerDone) return;
+  state.currentLane = Math.max(0, Math.min(2, state.currentLane + dir));
+}
+
+btnLeft.addEventListener('click', () => moveLane(-1));
+btnRight.addEventListener('click', () => moveLane(1));
+
+document.addEventListener('keydown', (e) => {
+  if (!state.runnerActive) return;
+  if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') moveLane(-1);
+  if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') moveLane(1);
+});
+
+let touchStartX = 0;
+runnerCanvas.addEventListener('touchstart', e => {
+  touchStartX = e.touches[0].clientX;
+}, { passive: true });
+runnerCanvas.addEventListener('touchend', e => {
+  const dx = e.changedTouches[0].clientX - touchStartX;
+  if (Math.abs(dx) > 30) moveLane(dx > 0 ? 1 : -1);
+}, { passive: true });
+
+/* ================= РАННЕР: ЛОГИКА ================= */
+function startRunner() {
+  state.runnerActive = true;
+  state.runnerDone = false;
+  state.lives = 3;
+  state.score = 0;
+  state.currentLane = 1;
+  state.obstacles = [];
+  state.spawnTimer = 0;
+  state.speed = 2.2;
+  state.invuln = 0;
+  state.lastTime = performance.now();
+
+  runnerWrap.classList.add('active');
+  runnerMsg.classList.remove('show');
+  updateHud();
+  resizeCanvas();
+  state.animId = requestAnimationFrame(runnerLoop);
+}
+
+function stopRunner() {
+  state.runnerActive = false;
+  if (state.animId) { cancelAnimationFrame(state.animId); state.animId = null; }
+}
+
+function resizeCanvas() {
+  const rect = runnerCanvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  runnerCanvas.width = rect.width * dpr;
+  runnerCanvas.height = rect.height * dpr;
+  runnerCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function updateHud() {
+  runnerLives.textContent = '❤'.repeat(Math.max(0, state.lives)) + '♡'.repeat(Math.max(0, 3 - state.lives));
+  runnerScore.textContent = Math.floor(state.score);
+}
+
+function spawnObstacle() {
+  const lane = Math.floor(Math.random() * 3);
+  const type = Math.random() < 0.45 ? 0 : 1;
+  state.obstacles.push({
+    lane, y: -120, type,
+    w: type === 0 ? 56 : 30,
+    h: type === 0 ? 140 : 34,
+    passed: false
+  });
+}
+
+function runnerLoop(now) {
+  if (!state.runnerActive) return;
+  const dt = Math.min(50, now - state.lastTime) / 16.67;
+  state.lastTime = now;
+
+  state.score += dt * 0.8;
+  state.speed = 2.2 + Math.min(3.5, state.score * 0.012);
+  if (state.invuln > 0) state.invuln -= dt;
+
+  state.spawnTimer -= dt;
+  if (state.spawnTimer <= 0) {
+    spawnObstacle();
+    state.spawnTimer = Math.max(28, 60 - state.score * 0.15);
+  }
+
+  const H = runnerCanvas.getBoundingClientRect().height;
+  const W = runnerCanvas.getBoundingClientRect().width;
+  const laneH = H / 3;
+  const playerY = H - 70;
+
+  for (const obs of state.obstacles) {
+    obs.y += state.speed * dt * 2.2;
+    if (!obs.passed && state.invuln <= 0) {
+      const obsCenterX = (obs.lane + 0.5) * (W / 3);
+      const obsTop = obs.y;
+      const obsBottom = obs.y + obs.h;
+      const obsLeft = obsCenterX - obs.w / 2;
+      const obsRight = obsCenterX + obs.w / 2;
+      const playerCenterX = (state.currentLane + 0.5) * (W / 3);
+      const playerLeft = playerCenterX - 16;
+      const playerRight = playerCenterX + 16;
+      const playerTop = playerY - 24;
+      const playerBottom = playerY + 12;
+      if (obsBottom > playerTop && obsTop < playerBottom &&
+          obsRight > playerLeft && obsLeft < playerRight) {
+        obs.passed = true;
+        state.lives--;
+        state.invuln = 60;
+        updateHud();
+        if (state.lives <= 0) { endRunner(false); return; }
+      }
+    }
+    if (obs.y > playerY + 30 && !obs.passed) {
+      obs.passed = true;
+      state.score += 5;
+    }
+  }
+  state.obstacles = state.obstacles.filter(o => o.y < H + 200);
+
+  drawRunner(W, H, laneH, playerY);
+
+  if (state.score >= 200 && !state.runnerDone) { endRunner(true); return; }
+
+  state.animId = requestAnimationFrame(runnerLoop);
+}
+
+function drawRunner(W, H, laneH, playerY) {
+  const ctx = runnerCtx;
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#0b0f16');
+  grad.addColorStop(1, '#05070a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  const laneW = W / 3;
+  for (let i = 0; i < 3; i++) {
+    const x = i * laneW;
+    ctx.strokeStyle = '#2a2218';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < H; y += 24) {
+      const offset = (state.score * 8) % 24;
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + offset);
+      ctx.lineTo(x + laneW - 4, y + offset);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#4a3a26';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x + laneW * 0.2, 0);
+    ctx.lineTo(x + laneW * 0.2, H);
+    ctx.moveTo(x + laneW * 0.8, 0);
+    ctx.lineTo(x + laneW * 0.8, H);
+    ctx.stroke();
+    if (i < 2) {
+      ctx.strokeStyle = '#1a140e';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + laneW, 0);
+      ctx.lineTo(x + laneW, H);
+      ctx.stroke();
+    }
+  }
+
+  for (const obs of state.obstacles) {
+    const cx = (obs.lane + 0.5) * laneW;
+    if (obs.type === 0) {
+      const top = obs.y;
+      const h = obs.h;
+      ctx.fillStyle = '#000';
+      ctx.globalAlpha = 0.4;
+      ctx.fillRect(cx - obs.w/2 + 4, top + 8, obs.w, h);
+      ctx.globalAlpha = 1;
+      const tg = ctx.createLinearGradient(cx - obs.w/2, 0, cx + obs.w/2, 0);
+      tg.addColorStop(0, '#3a2418');
+      tg.addColorStop(0.5, '#6b3e1e');
+      tg.addColorStop(1, '#2e1a10');
+      ctx.fillStyle = tg;
+      ctx.fillRect(cx - obs.w/2, top, obs.w, h);
+      ctx.fillStyle = '#b8860b';
+      ctx.globalAlpha = 0.6;
+      for (let wy = top + 12; wy < top + h - 12; wy += 26) {
+        ctx.fillRect(cx - obs.w/2 + 8, wy, obs.w - 16, 10);
+      }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#e6b422';
+      ctx.shadowColor = '#e6b422';
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.arc(cx - 12, top + 6, 4, 0, Math.PI*2);
+      ctx.arc(cx + 12, top + 6, 4, 0, Math.PI*2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    } else {
+      const cx2 = cx;
+      const cy = obs.y + obs.h/2;
+      ctx.fillStyle = '#000';
+      ctx.globalAlpha = 0.4;
+      ctx.beginPath();
+      ctx.ellipse(cx2, cy + 20, 16, 6, 0, 0, Math.PI*2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#3d1616';
+      ctx.beginPath();
+      ctx.ellipse(cx2, cy + 6, 13, 16, 0, 0, Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle = '#b38b5b';
+      ctx.beginPath();
+      ctx.arc(cx2, cy - 14, 9, 0, Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle = '#1a0f0a';
+      ctx.beginPath();
+      ctx.arc(cx2, cy - 18, 9, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#e6b422';
+      ctx.beginPath();
+      ctx.arc(cx2 - 3, cy - 13, 1.5, 0, Math.PI*2);
+      ctx.arc(cx2 + 3, cy - 13, 1.5, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+
+  const px = (state.currentLane + 0.5) * laneW;
+  const py = playerY;
+  const flicker = state.invuln > 0 && Math.floor(state.invuln / 4) % 2 === 0;
+
+  if (!flicker) {
+    ctx.fillStyle = '#000';
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 16, 18, 6, 0, 0, Math.PI*2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    const pg = ctx.createLinearGradient(px - 12, 0, px + 12, 0);
+    pg.addColorStop(0, '#5c4b36');
+    pg.addColorStop(1, '#3b2e22');
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.roundRect(px - 12, py - 14, 24, 28, 6);
+    ctx.fill();
+    ctx.fillStyle = '#c9a87c';
+    ctx.beginPath();
+    ctx.arc(px, py - 24, 9, 0, Math.PI*2);
+    ctx.fill();
+    ctx.fillStyle = '#3a2a1a';
+    ctx.beginPath();
+    ctx.arc(px, py - 27, 9, Math.PI, 0);
+    ctx.fill();
+    const legPhase = Math.sin(state.score * 0.8) * 4;
+    ctx.strokeStyle = '#2d241b';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(px - 5, py + 14);
+    ctx.lineTo(px - 5 - legPhase, py + 22);
+    ctx.moveTo(px + 5, py + 14);
+    ctx.lineTo(px + 5 + legPhase, py + 22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(px - 10, py - 8);
+    ctx.lineTo(px - 16, py + 4 + legPhase);
+    ctx.moveTo(px + 10, py - 8);
+    ctx.lineTo(px + 16, py + 4 - legPhase);
+    ctx.stroke();
+  }
+
+  const vg = ctx.createRadialGradient(W/2, H/2, H*0.3, W/2, H/2, H*0.75);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.55)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function endRunner(win) {
+  state.runnerDone = true;
+  stopRunner();
+  updateHud();
+  runnerMsgTitle.textContent = win ? 'Ты вырвался!' : 'Тебя поймали...';
+  runnerMsgText.textContent = win
+    ? `Дистанция ${Math.floor(state.score)} м. Игорь ушёл от погони через депо!`
+    : `Дистанция ${Math.floor(state.score)} м. Цыгане схватили Гуся.`;
+  runnerMsgBtn.textContent = win ? 'Дальше' : 'Продолжить';
+  runnerMsg.classList.add('show');
+
+  runnerMsgBtn.onclick = () => {
+    runnerMsg.classList.remove('show');
+    runnerWrap.classList.remove('active');
+    if (win) goTo('miniWin');
+    else goTo('miniLose');
+  };
+}
+
+/* ================= СЦЕНЫ ================= */
+const scenes = {
+  intro() {
+    renderIllustration('intro');
+    typeText(`Игорь — парень с окраины, по прозвищу <b>«Гусь»</b>. 
+    Он всегда искал короткие пути. Вот и сейчас — вместо моста через пути, 
+    решил пролезть под товарняком, чтобы успеть на последнюю электричку. 
+    В кармане — помятая фотография <b>Александры</b>, его девушки, которая ждёт его на станции. 
+    В голове — мечта о лучшей жизни. 
+    Но судьба готовила ему другой поворот.`);
+    clearActions();
+    addButton('Пролезть под поездом', () => goTo('caught'));
+    addButton('Пойти в обход', () => goTo('safePath'));
+  },
+  safePath() {
+    renderIllustration('savior');
+    typeText(`Игорь вздохнул и пошёл в обход. Долго, устало, но безопасно. 
+    На станции его ждала <b>Александра</b>. Она бросилась ему на шею. 
+    — Я думала, ты уже не придёшь... 
+    Гусь улыбнулся: «Может, не всё так плохо?» 
+    И понял — сегодня он избежал чего-то большего, чем просто поезд.`);
+    clearActions();
+    addButton('Начать заново', restart);
+  },
+  caught() {
+    renderIllustration('capture');
+    typeText(`Только он нырнул под вагон, как чьи-то сильные руки схватили его за шиворот. 
+    <i>— Гусь! Настоящий гусь! — загалдели голоса. — Такой жирный пойдёт за милую душу!</i> 
+    Местные цыгане, промышлявшие поставками в ресторан <b>«СМАК»</b>, быстро скрутили парня. 
+    Он пытался вырваться...`);
+    clearActions();
+    addButton('Попытаться вырваться', () => goTo('startRunner'));
+    addButton('Смириться', () => goTo('bakedEnding'));
+  },
+  startRunner() {
+    renderIllustration('capture');
+    typeText(`Игорь рванул через депо! Позади — цыгане, впереди — бесконечные пути и поезда. 
+    <b>Стрелки / свайпы / кнопки</b> — переключай пути, уворачивайся и продержись <b>200 метров</b>!`);
+    clearActions();
+    runnerWrap.classList.add('active');
+    runnerMsgTitle.textContent = 'Побег через депо';
+    runnerMsgText.textContent = 'Стрелки ← → (или A/D), свайпы или кнопки внизу. Уворачивайся от поездов и цыган!';
+    runnerMsgBtn.textContent = 'Бежать!';
+    runnerMsg.classList.add('show');
+    runnerMsgBtn.onclick = () => {
+      runnerMsg.classList.remove('show');
+      startRunner();
+    };
+    requestAnimationFrame(() => resizeCanvas());
+  },
+  miniWin() {
+    stopRunner();
+    runnerWrap.classList.remove('active');
+    renderIllustration('escape');
+    typeText(`Собрав последние силы, Игорь вырвался из цепких рук! 
+    Он рванул через кусты, не разбирая дороги. Цыгане кричали вслед, но было поздно. 
+    Запыхавшийся, исцарапанный, но свободный, он добрался до станции. 
+    Там его ждала <b>Александра</b>. В этот момент он поклялся: больше никаких коротких путей.`);
+    clearActions();
+    addButton('Пойти к Александре', () => goTo('goodEnding'));
+    addButton('Всё равно пойти в «СМАК»', () => goTo('curiosityEnding'));
+  },
+  miniLose() {
+    stopRunner();
+    runnerWrap.classList.remove('active');
+    renderIllustration('capture');
+    typeText(`Силы покинули Игоря. Цыгане скрутили его и потащили в сторону ресторана. 
+    Он кричал, но никто не слышал. А <b>Александра</b> всё ждала его на станции...`);
+    clearActions();
+    addButton('...', () => goTo('bakedEnding'));
+  },
+  bakedEnding() {
+    renderIllustration('baked');
+    typeText(`В ресторане «СМАК» сегодня аншлаг. 
+    Игорь, к сожалению, стал главным блюдом. 
+    Повар довольно потирал руки: «Настоящий гусь!» 
+    <b>Александра</b> так и не дождалась его на станции. 
+    Никто не узнал, что под прозвищем скрывался парень, который просто хотел сократить путь.
+    <br><br><span class="em">КОНЦОВКА: «СМАК»</span> — гусь запечён.`);
+    clearActions();
+    addButton('Начать заново', restart);
+  },
+  goodEnding() {
+    renderIllustration('savior');
+    typeText(`Игорь и <b>Александра</b> обнялись на пустой станции. Она ничего не спрашивала — просто была рядом. 
+    На следующий день он устроился на работу грузчиком на станции. 
+    Тяжело, но честно. Иногда он вспоминает ту ночь и передёргивается, а Саша держит его за руку.
+    <br><br><span class="em">КОНЦОВКА: «НОВЫЙ ПУТЬ»</span> — Гусь больше не ищет коротких путей.`);
+    clearActions();
+    addButton('Начать заново', restart);
+  },
+  curiosityEnding() {
+    renderIllustration('restaurant');
+    typeText(`Игорь не смог перебороть любопытство. Он подошёл к ресторану «СМАК», 
+    заглянул в окно... и встретился взглядом с тем самым цыганом. 
+    Тот ухмыльнулся и поманил его пальцем. 
+    <i>— Ну что, гусь, вернулся? У нас как раз место освободилось...</i> 
+    Игорь понял, что попал. <b>Александра</b> так и не дождалась его звонка.
+    <br><br><span class="em">КОНЦОВКА: «ЛЮБОПЫТСТВО»</span> — назад дороги нет.`);
+    clearActions();
+    addButton('Начать заново', restart);
+  }
+};
+
+function goTo(name) {
+  stopRunner();
+  runnerWrap.classList.remove('active');
+  if (scenes[name]) scenes[name]();
+  else restart();
+}
+function restart() {
+  stopRunner();
+  runnerWrap.classList.remove('active');
+  state.runnerActive = false; state.runnerDone = false;
+  state.lives = 3; state.score = 0; state.currentLane = 1;
+  state.obstacles = []; state.invuln = 0;
+  updateHud();
+  goTo('intro');
+}
+
+/* ================= СТАРТ ================= */
+restart();
+
+window.addEventListener('resize', () => {
+  if (runnerWrap.classList.contains('active')) resizeCanvas();
+});
+</script>
+</body>
+</html>
