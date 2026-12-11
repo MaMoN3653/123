@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>3D Город: Авто-масштаб</title>
+    <title>Рентген: Поиск моделей</title>
     <style>
         body { margin: 0; overflow: hidden; background-color: #87CEEB; touch-action: none; user-select: none; }
         canvas { display: block; }
@@ -68,231 +68,141 @@
         function showError(msg) { 
             debugDiv.style.display = 'block'; 
             debugDiv.innerHTML += msg + '<br>'; 
-            console.log(msg);
         }
 
-        // 1. Сцена
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x87CEEB);
-        scene.fog = new THREE.Fog(0x87CEEB, 20, 100);
 
-        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 10000);
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         document.body.appendChild(renderer.domElement);
 
-        // 2. Свет
-        scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+        // Свет
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
         const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-        dirLight.position.set(20, 40, 20);
-        dirLight.castShadow = true;
-        dirLight.shadow.camera.left = -100; // Увеличил тени на случай больших моделей
-        dirLight.shadow.camera.right = 100;
-        dirLight.shadow.camera.top = 100;
-        dirLight.shadow.camera.bottom = -100;
+        dirLight.position.set(10, 20, 10);
         scene.add(dirLight);
 
-        // 3. Город
-        const collidableObjects = []; 
+        // --- СЕТКА И ОСИ (Чтобы видеть, где центр мира) ---
+        const gridHelper = new THREE.GridHelper(100, 20, 0xff0000, 0x444444);
+        scene.add(gridHelper);
+        
+        // Оси (Красная - X, Зеленая - Y, Синяя - Z)
+        const axesHelper = new THREE.AxesHelper(5);
+        scene.add(axesHelper);
 
-        const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x333333 }));
+        // Земля (сделаем её полупрозрачной, чтобы видеть сетку)
+        const ground = new THREE.Mesh(
+            new THREE.PlaneGeometry(100, 100), 
+            new THREE.MeshStandardMaterial({ color: 0x333333, transparent: true, opacity: 0.8 })
+        );
         ground.rotation.x = -Math.PI / 2;
-        ground.receiveShadow = true;
+        ground.position.y = -0.01;
         scene.add(ground);
 
-        const parkingLot = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ color: 0x555555 }));
-        parkingLot.rotation.x = -Math.PI / 2;
-        parkingLot.position.set(0, 0.01, -30);
-        parkingLot.receiveShadow = true;
-        scene.add(parkingLot);
-
-        const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-        for (let i = -3; i <= 3; i++) {
-            const line = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 6), lineMat);
-            line.rotation.x = -Math.PI / 2;
-            line.position.set(i * 4, 0.02, -30);
-            scene.add(line);
-        }
-
-        function createBuilding(x, z, w, d, h, color) {
-            const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color }));
-            b.position.set(x, h / 2, z);
-            b.castShadow = true; b.receiveShadow = true;
-            scene.add(b);
-            collidableObjects.push(new THREE.Box3().setFromObject(b));
-        }
-        createBuilding(-25, -20, 15, 15, 20, 0xcc6666);
-        createBuilding(25, -20, 15, 15, 15, 0x6666cc);
-        createBuilding(-25, 20, 15, 15, 10, 0x66cc66);
-        createBuilding(25, 20, 15, 15, 25, 0xcccc66);
-
-        // 4. Переменные
-        const clock = new THREE.Clock();
-        let mixer, actions = {}, activeAction;
+        // --- ЗАГРУЗКА ---
+        const loader = new THREE.GLTFLoader();
         const player = new THREE.Group();
         scene.add(player);
-        let isRolling = false, isRunning = false, modelLoaded = false;
-        const joystick = { x: 0, y: 0 };
-        const loader = new THREE.GLTFLoader();
 
-        // Изначально ставим камеру высоко, чтобы обозревать город
-        camera.position.set(0, 30, 50);
+        let mixer;
+        let isLoaded = false;
+
+        // Камера изначально смотрит сверху вниз на центр
+        camera.position.set(0, 15, 15);
         camera.lookAt(0, 0, 0);
 
-        // 5. Загрузка Феррари
-        loader.load('ferrari.glb', (gltf) => {
-            const carModel = gltf.scene;
-            
-            // Умный расчет масштаба для машины
-            const box = new THREE.Box3().setFromObject(carModel);
-            const size = box.getSize(new THREE.Vector3());
-            const maxDim = Math.max(size.x, size.y, size.z);
-            // Ставим ширину 2.2 метра
-            carModel.scale.setScalar(2.2 / maxDim);
-
-            carModel.traverse((child) => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
-
-            [{x:-8, z:-30, rot:0}, {x:0, z:-30, rot:0}, {x:8, z:-30, rot:Math.PI}].forEach(spot => {
-                const clone = carModel.clone();
-                clone.position.set(spot.x, 0, spot.z);
-                clone.rotation.y = spot.rot;
-                scene.add(clone);
-                clone.updateMatrixWorld(true);
-                collidableObjects.push(new THREE.Box3().setFromObject(clone));
-            });
-        }, undefined, (error) => showError("❌ Ошибка файла ferrari.glb (проверь название)!"));
-
-        // 6. Загрузка Дениса
+        // 1. Грузим Дениса
         loader.load('denis.glb', (gltf) => {
             const model = gltf.scene;
             
-            // Умный расчет масштаба (1.8 метра)
+            // ЖЕСТКАЯ ЦЕНТРОВКА: двигаем внутренности модели в 0,0,0
             const box = new THREE.Box3().setFromObject(model);
-            const size = box.getSize(new THREE.Vector3());
-            const maxDim = Math.max(size.x, size.y, size.z);
-            model.scale.setScalar(1.8 / maxDim);
+            const center = box.getCenter(new THREE.Vector3());
+            model.position.x = -center.x;
+            model.position.z = -center.z;
+            model.position.y = -box.min.y; // Ноги на землю
 
-            const box2 = new THREE.Box3().setFromObject(model);
-            model.position.y = -box2.min.y;
+            // Масштабируем (если модель 100 метров в высоту, сделаем 1.8)
+            const size = box.getSize(new THREE.Vector3());
+            if (size.y > 0) {
+                const scale = 1.8 / size.y;
+                model.scale.set(scale, scale, scale);
+                // После масштабирования надо снова поставить на землю
+                const box2 = new THREE.Box3().setFromObject(model);
+                model.position.y = -box2.min.y;
+            }
 
             model.traverse((child) => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
             player.add(model);
 
-            mixer = new THREE.AnimationMixer(model);
-            gltf.animations.forEach((clip) => { actions[clip.name] = mixer.clipAction(clip); });
+            if (gltf.animations.length > 0) {
+                mixer = new THREE.AnimationMixer(model);
+                const action = mixer.clipAction(gltf.animations[0]);
+                action.play();
+            }
 
-            if(actions['Idle']) setAction('Idle');
-            else if(actions['Crawl Idle']) setAction('Crawl Idle');
+            isLoaded = true;
+            showError("✅ Денис загружен в центр (0,0,0)");
+            lookAtPlayer(); // Наводим камеру
+            
+        }, undefined, (err) => showError("❌ ОШИБКА: denis.glb не найден"));
 
-            modelLoaded = true;
-            lookAtPlayer(); // Автоматически приближаем камеру к Денису
-        }, undefined, (error) => showError("❌ Ошибка файла denis.glb!"));
+        // 2. Грузим Феррари
+        loader.load('ferrari.glb', (gltf) => {
+            const car = gltf.scene;
+            
+            // Центровка
+            const box = new THREE.Box3().setFromObject(car);
+            const center = box.getCenter(new THREE.Vector3());
+            car.position.x = -center.x + 3; // Ставим на 3 метра правее Дениса
+            car.position.z = -center.z;
+            car.position.y = -box.min.y;
 
-        // 7. Управление камерой
+            // Масштабируем (ширина 2.2)
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z);
+            if (maxDim > 0) {
+                const scale = 2.2 / maxDim;
+                car.scale.set(scale, scale, scale);
+                // Ставим на землю после масштаба
+                const box2 = new THREE.Box3().setFromObject(car);
+                car.position.y = -box2.min.y;
+            }
+
+            car.traverse((child) => { if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; } });
+            scene.add(car);
+            
+            showError("✅ Феррари загружена справа от центра");
+
+        }, undefined, (err) => showError("❌ ОШИБКА: ferrari.glb не найден"));
+
+        // Камера
         function lookAtPlayer() {
-            if(!modelLoaded) return;
-            camera.position.set(player.position.x, player.position.y + 3, player.position.z + 7);
-            camera.lookAt(player.position.x, player.position.y + 1, player.position.z);
+            camera.position.set(0, 3, 8);
+            camera.lookAt(0, 1, 0);
         }
         function lookFromTop() {
-            camera.position.set(0, 50, 0);
+            camera.position.set(0, 20, 0);
             camera.lookAt(0, 0, 0);
         }
         document.getElementById('btn-center').addEventListener('click', lookAtPlayer);
         document.getElementById('btn-top').addEventListener('click', lookFromTop);
 
-        function setAction(name) {
-            if (!actions[name] || activeAction === actions[name]) return;
-            if (activeAction) activeAction.fadeOut(0.2);
-            activeAction = actions[name];
-            activeAction.reset().fadeIn(0.2).play();
-        }
-
-        // 8. Джойстик и кнопки (без изменений)
-        const zone = document.getElementById('joystick-zone');
-        const knob = document.getElementById('joystick-knob');
-        const maxDist = 40;
-        function handleTouch(e) {
-            e.preventDefault();
-            const touch = e.targetTouches[0];
-            const rect = zone.getBoundingClientRect();
-            let dx = touch.clientX - (rect.left + rect.width / 2);
-            let dy = touch.clientY - (rect.top + rect.height / 2);
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            if (dist > maxDist) { dx = (dx / dist) * maxDist; dy = (dy / dist) * maxDist; }
-            knob.style.transform = `translate(${dx}px, ${dy}px)`;
-            joystick.x = dx / maxDist;
-            joystick.y = dy / maxDist;
-        }
-        zone.addEventListener('touchstart', handleTouch, {passive: false});
-        zone.addEventListener('touchmove', handleTouch, {passive: false});
-        zone.addEventListener('touchend', () => { joystick.x = 0; joystick.y = 0; knob.style.transform = `translate(0px, 0px)`; });
-
-        const btnRun = document.getElementById('btn-run');
-        const btnRoll = document.getElementById('btn-roll');
-        btnRun.addEventListener('touchstart', (e) => { e.preventDefault(); isRunning = true; btnRun.classList.add('active-btn'); }, {passive: false});
-        btnRun.addEventListener('touchend', (e) => { e.preventDefault(); isRunning = false; btnRun.classList.remove('active-btn'); });
-        btnRoll.addEventListener('touchstart', (e) => { 
-            e.preventDefault();
-            if (!isRolling && actions['Roll']) { isRolling = true; setAction('Roll'); setTimeout(() => { isRolling = false; }, 1470); }
-            btnRoll.classList.add('active-btn');
-        }, {passive: false});
-        btnRoll.addEventListener('touchend', (e) => { e.preventDefault(); btnRoll.classList.remove('active-btn'); });
-
-        // 9. Коллизии
-        const playerBox = new THREE.Box3();
-        function checkCollision(newPos) {
-            playerBox.setFromCenterAndSize(new THREE.Vector3(newPos.x, 1, newPos.z), new THREE.Vector3(1, 2, 1));
-            return collidableObjects.some(box => playerBox.intersectsBox(box));
-        }
-
-        // 10. Игровой цикл
+        // Цикл рендера
+        const clock = new THREE.Clock();
         function animate() {
             requestAnimationFrame(animate);
-            const delta = Math.min(clock.getDelta(), 0.1);
+            const delta = clock.getDelta();
             if (mixer) mixer.update(delta);
 
-            if (!modelLoaded) { renderer.render(scene, camera); return; }
-
-            const moveX = joystick.x, moveZ = joystick.y;
-            const isMoving = Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1;
-
-            if (isMoving && !isRolling) {
-                const speed = isRunning ? 12 : 5;
-                const nextX = player.position.clone(); nextX.x += moveX * speed * delta;
-                const nextZ = player.position.clone(); nextZ.z += moveZ * speed * delta;
-
-                if (!checkCollision(nextX)) player.position.x = nextX.x;
-                if (!checkCollision(nextZ)) player.position.z = nextZ.z;
-
-                const targetRot = Math.atan2(moveX, moveZ);
-                let diff = targetRot - player.rotation.y;
-                while (diff < -Math.PI) diff += Math.PI * 2;
-                while (diff > Math.PI) diff -= Math.PI * 2;
-                player.rotation.y += diff * 10 * delta;
-
-                if (isRunning && actions['Sprint']) setAction('Sprint');
-                else if (actions['Walk Forward']) setAction('Walk Forward');
-            } else {
-                if (!isRolling) {
-                    if(actions['Idle']) setAction('Idle');
-                    else if(actions['Crawl Idle']) setAction('Crawl Idle');
-                }
-            }
-
-            const targetCam = new THREE.Vector3(
-                player.position.x - Math.sin(player.rotation.y) * 7,
-                player.position.y + 4,
-                player.position.z - Math.cos(player.rotation.y) * 7
-            );
-            camera.position.lerp(targetCam, 5 * delta);
-            camera.lookAt(player.position.x, player.position.y + 1.5, player.position.z);
-
+            // Вращаем камеру вокруг центра для осмотра (если не нажата кнопка)
+            // (Оставим статичную для проверки)
+            
             renderer.render(scene, camera);
         }
-
         animate();
 
         window.addEventListener('resize', () => {
