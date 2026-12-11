@@ -17,7 +17,7 @@
 
   #debug{position:absolute;left:10px;top:10px;z-index:99;background:rgba(0,0,0,0.8);
     color:#0f0;font-family:monospace;font-size:12px;padding:8px;border-radius:6px;
-    pointer-events:none;display:none}
+    pointer-events:none;display:none;line-height:1.4}
 
   #loader{position:absolute;inset:0;z-index:100;background:#05070c;display:flex;
     flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
@@ -122,9 +122,8 @@ const ASSETS = {
   denis: 'denis.glb'
 };
 
-// === ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ (ВЫНЕСЕНЫ В НАЧАЛО) ===
 const state = {
-  scene: 'idle', // idle, dialog, choice, cutscene
+  scene: 'idle',
   typing: false,
   fullText: '',
   typeTimer: null,
@@ -227,9 +226,8 @@ preload().then(() => {
   prepareScene();
 });
 
-function createFixedModel(gltfScene, targetHeight, name) {
+function createFixedModel(gltfScene, targetSize, scaleByLength) {
   const wrapper = new THREE.Group();
-  
   gltfScene.position.set(0, 0, 0);
   gltfScene.rotation.set(0, 0, 0);
   gltfScene.scale.set(1, 1, 1);
@@ -238,15 +236,22 @@ function createFixedModel(gltfScene, targetHeight, name) {
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
 
-  // 1. Центрируем
   gltfScene.position.x = -center.x;
   gltfScene.position.z = -center.z;
   gltfScene.position.y = -box.min.y; 
   wrapper.add(gltfScene);
 
-  // 2. Масштабируем
-  const safeHeight = size.y > 0.001 ? size.y : 1;
-  const scale = targetHeight / safeHeight;
+  // Если scaleByLength = true, берем максимальную ось (X или Z) для машины
+  // Если false, берем высоту (Y) для человека
+  let currentSize;
+  if (scaleByLength) {
+    currentSize = Math.max(size.x, size.z);
+  } else {
+    currentSize = size.y;
+  }
+
+  const safeSize = currentSize > 0.001 ? currentSize : 1;
+  const scale = targetSize / safeSize;
   wrapper.scale.setScalar(scale);
 
   wrapper.updateMatrixWorld(true);
@@ -257,7 +262,8 @@ function createFixedModel(gltfScene, targetHeight, name) {
 
 function prepareScene() {
   if (assets.ferrari) {
-    const result = createFixedModel(assets.ferrari.scene, 1.5, 'Ferrari');
+    // Ferrari масштабируем по длине (4.5 м)
+    const result = createFixedModel(assets.ferrari.scene, 4.5, true);
     car = result.wrapper;
     carBox = result.finalBox;
     car.visible = false;
@@ -265,7 +271,8 @@ function prepareScene() {
   }
 
   if (assets.denis) {
-    const result = createFixedModel(assets.denis.scene, 1.8, 'Денис');
+    // Дениса масштабируем по высоте (1.8 м)
+    const result = createFixedModel(assets.denis.scene, 1.8, false);
     denis = result.wrapper;
     denisBox = result.finalBox;
     denis.visible = false;
@@ -286,11 +293,14 @@ function animate() {
   
   if (denisMixer.mixer) denisMixer.mixer.update(dt);
   
-  // Безопасное обновление дебага (проверяем наличие state)
   if (state && state.scene !== 'idle' && carBox && denisBox) {
     debugEl.style.display = 'block';
-    debugEl.innerHTML = `Ferrari: ${carBox.getSize(new THREE.Vector3()).y.toFixed(2)}м<br>` +
-                        `Денис: ${denisBox.getSize(new THREE.Vector3()).y.toFixed(2)}м`;
+    const cSize = carBox.getSize(new THREE.Vector3());
+    const dSize = denisBox.getSize(new THREE.Vector3());
+    debugEl.innerHTML = 
+      `Ferrari (Длина): ${Math.max(cSize.x, cSize.z).toFixed(2)}м<br>` +
+      `Ferrari (Высота): ${cSize.y.toFixed(2)}м<br>` +
+      `Денис (Рост): ${dSize.y.toFixed(2)}м`;
   }
 
   renderer.render(scene, camera);
@@ -444,7 +454,8 @@ function startGame() {
   
   if (denis) {
     denis.visible = true;
-    denis.position.set(3.5, 0, 2);
+    // Денис стоит справа от машины (машина длиной 4.5, так что x=3.5 это рядом с дверью)
+    denis.position.set(3, 0, 1.5); 
     denis.rotation.y = -0.8;
     playDenisAnim(0);
   }
@@ -456,8 +467,8 @@ function startGame() {
   runCutscene({
     caption: 'Ночь. Пустой гараж. Денис и Ferrari.',
     duration: 5,
-    cameraPos: new THREE.Vector3(10, 3.5, 10),
-    lookAt: new THREE.Vector3(1.5, 1, 1),
+    cameraPos: new THREE.Vector3(8, 3, 8),
+    lookAt: new THREE.Vector3(1.5, 1, 0.5),
     onComplete: () => {
       showDialog({
         speaker: 'Денис',
@@ -486,7 +497,7 @@ function pathDrive() {
   runCutscene({
     caption: 'Двигатель просыпается с низким рыком.',
     duration: 5,
-    cameraPos: new THREE.Vector3(-8, 2.5, 8),
+    cameraPos: new THREE.Vector3(-6, 2.5, 6),
     lookAt: new THREE.Vector3(0, 1, 1),
     onComplete: () => {
       showDialog({
@@ -505,8 +516,8 @@ function pathInspect() {
   runCutscene({
     caption: 'Капот поднимается. Пахнет маслом и старым бензином.',
     duration: 5,
-    cameraPos: new THREE.Vector3(2, 1.8, 5),
-    lookAt: new THREE.Vector3(1.5, 1, 1.5),
+    cameraPos: new THREE.Vector3(2, 1.8, 4),
+    lookAt: new THREE.Vector3(1, 1, 1),
     onComplete: () => {
       showDialog({
         speaker: 'Денис',
@@ -528,7 +539,6 @@ function endGame(text) {
   });
 }
 
-// Привязка кнопки
 document.getElementById('startBtn').addEventListener('click', startGame);
 </script>
 </body>
