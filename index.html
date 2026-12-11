@@ -15,7 +15,19 @@
   #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8) 100%)}
 
-  /* Убрал отладочную панель, так как настройки уже захардкожены */
+  /* Кнопки управления для мобилки */
+  #mobileControls{position:absolute;bottom:20px;left:0;right:0;z-index:10;display:none;
+    justify-content:space-between;padding:0 20px;pointer-events:none}
+  #mobileControls.active{display:flex}
+  .control-btn{width:70px;height:70px;background:rgba(10,12,18,.7);border:2px solid var(--gold);
+    border-radius:50%;color:var(--gold);font-size:24px;font-weight:bold;display:flex;
+    align-items:center;justify-content:center;pointer-events:auto;user-select:none}
+  .control-btn:active{background:rgba(255,213,79,.3)}
+
+  #speedHud{position:absolute;right:20px;bottom:20px;z-index:10;display:none;
+    color:var(--gold);font-family:monospace;font-size:24px;font-weight:bold;
+    text-shadow:0 0 10px rgba(255,213,79,.5)}
+  #speedHud.active{display:block}
 
   #loader{position:absolute;inset:0;z-index:100;background:#05070c;display:flex;
     flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
@@ -69,6 +81,12 @@
 <div id="game">
   <div id="three"></div>
   <div id="vignette"></div>
+  
+  <div id="mobileControls">
+    <div class="control-btn" id="btnLeft">◀</div>
+    <div class="control-btn" id="btnRight">▶</div>
+  </div>
+  <div id="speedHud">0 км/ч</div>
 
   <div id="loader">
     <h2>ЗАГРУЗКА</h2>
@@ -114,29 +132,37 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const ASSETS = { ferrari: 'ferrari.glb?v=4', denis: 'denis.glb?v=4' };
-
-// НАСТРОЙКИ ДЕНИСА
+const ASSETS = { ferrari: 'ferrari.glb?v=5', denis: 'denis.glb?v=5' };
 const DENIS_SCALE = 1.7;
 const DENIS_Y = 0.6;
 const DENIS_IDLE_ANIM = "turn 90 right";
 const DENIS_WALK_ANIM = "Walk";
 
-const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null };
+const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null, isDriving: false };
 
 let car = null;
 let denis = null;
-const denisMixer = { mixer: null, actions: {}, clips: [] };
+const denisMixer = { mixer: null, actions: {} };
+
+let carSpeed = 0;
+const MAX_SPEED = 200; // км/ч
+let carX = 0; // Позиция машины по X
+const ROAD_WIDTH = 12;
+
+// Окружение для трассы
+let roadMarkings = [];
+let roadPillars = [];
 
 const container = document.getElementById('three');
-const loadStatusEl = document.getElementById('loadStatus');
+const speedHud = document.getElementById('speedHud');
+const mobileControls = document.getElementById('mobileControls');
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x05070c);
-scene.fog = new THREE.FogExp2(0x05070c, 0.02);
+scene.background = new THREE.Color(0x0a0a1a); // Ночное небо
+scene.fog = new THREE.FogExp2(0x0a0a1a, 0.015); // Туман для скорости
 
-const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 2000);
-camera.position.set(8, 4, 12);
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 2000);
+camera.position.set(0, 4, 12); // Камера сзади
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -144,33 +170,58 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.0;
 container.appendChild(renderer.domElement);
 
+// Свет для трассы
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0x4455ff, 0x111122, 0.6));
 
-scene.add(new THREE.HemisphereLight(0x8899ff, 0x111122, 0.8));
-const sun = new THREE.DirectionalLight(0xffffff, 2.0);
-sun.position.set(20, 30, 15);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
-sun.shadow.camera.top = 40;   sun.shadow.camera.bottom = -40;
-scene.add(sun);
+const moonLight = new THREE.DirectionalLight(0x8899ff, 1.5);
+moonLight.position.set(-20, 30, 10);
+moonLight.castShadow = true;
+scene.add(moonLight);
 
+// Земля (заменим на асфальт)
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(600, 600),
-  new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.95, metalness: 0.05 })
+  new THREE.PlaneGeometry(1000, 1000),
+  new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 1 })
 );
 ground.rotation.x = -Math.PI/2;
+ground.position.y = -0.1;
 ground.receiveShadow = true;
 scene.add(ground);
 
-const grid = new THREE.GridHelper(600, 120, 0x1f2630, 0x1a2028);
-grid.material.transparent = true;
-grid.material.opacity = 0.6;
-scene.add(grid);
+// Разметка дороги
+function createRoad() {
+  const lineMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x333333 });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0xff8800, emissive: 0xff4400 });
+  const geometry = new THREE.BoxGeometry(0.2, 0.01, 2);
+  const pillarGeo = new THREE.CylinderGeometry(0.1, 0.1, 2, 8);
+
+  for (let i = 0; i < 50; i++) {
+    // Центральная линия
+    const line = new THREE.Mesh(geometry, lineMat);
+    line.position.set(0, 0, -i * 10);
+    scene.add(line);
+    roadMarkings.push(line);
+
+    // Столбы по бокам
+    if (i % 3 === 0) {
+      const p1 = new THREE.Mesh(pillarGeo, pillarMat);
+      p1.position.set(-ROAD_WIDTH/2 - 1, 1, -i * 10);
+      scene.add(p1);
+      roadPillars.push(p1);
+
+      const p2 = new THREE.Mesh(pillarGeo, pillarMat);
+      p2.position.set(ROAD_WIDTH/2 + 1, 1, -i * 10);
+      scene.add(p2);
+      roadPillars.push(p2);
+    }
+  }
+}
+createRoad();
 
 const loader = new GLTFLoader();
 const draco = new DRACOLoader();
@@ -179,36 +230,24 @@ loader.setDRACOLoader(draco);
 
 const assets = {};
 
-function loadAsset(name, url, onProgress) {
+function loadAsset(name, url) {
   return new Promise((resolve, reject) => {
-    loader.load(url, (gltf) => {
-      assets[name] = gltf;
-      resolve();
-    }, onProgress, reject);
+    loader.load(url, (gltf) => { assets[name] = gltf; resolve(); }, undefined, reject);
   });
 }
 
 async function preload() {
-  const bar = document.getElementById('progressBar');
-  const total = Object.keys(ASSETS).length;
-  let loaded = 0;
-
-  for (const [name, url] of Object.entries(ASSETS)) {
-    loadStatusEl.textContent = `Скачивание ${name}...`;
-    await loadAsset(name, url, (xhr) => {
-      const mb = (xhr.loaded / 1024 / 1024).toFixed(1);
-      loadStatusEl.textContent = `${name}: ${mb} МБ`;
-    });
-    loaded++;
-    bar.style.width = Math.round(loaded / total * 100) + '%';
-    await new Promise(r => setTimeout(r, 300));
+  document.getElementById('loadStatus').textContent = "Загрузка моделей...";
+  try {
+    await loadAsset('ferrari', ASSETS.ferrari);
+    await loadAsset('denis', ASSETS.denis);
+    document.getElementById('loader').classList.add('hide');
+    document.getElementById('start').classList.add('active');
+    prepareScene();
+  } catch (e) {
+    document.getElementById('loadStatus').textContent = "Ошибка загрузки";
   }
-
-  document.getElementById('loader').classList.add('hide');
-  document.getElementById('start').classList.add('active');
-  prepareScene();
 }
-
 preload();
 
 function createFixedModel(gltfScene, targetSize, scaleByLength) {
@@ -251,13 +290,61 @@ function prepareScene() {
 
     if (assets.denis.animations && assets.denis.animations.length) {
       denisMixer.mixer = new THREE.AnimationMixer(assets.denis.scene);
-      
-      // Сохраняем анимации в словарь по именам для удобства
       assets.denis.animations.forEach(clip => {
         denisMixer.actions[clip.name] = denisMixer.mixer.clipAction(clip);
       });
     }
   }
+}
+
+// Логика езды
+function updateDriving(dt) {
+  if (!state.isDriving) return;
+
+  // Автоматический разгон до 160 км/ч
+  if (carSpeed < 160) {
+    carSpeed += 20 * dt;
+  }
+  
+  speedHud.textContent = Math.round(carSpeed) + ' км/ч';
+
+  // Управление влево/вправо
+  const turnSpeed = carSpeed * 0.05;
+  const leftPressed = keys['ArrowLeft'] || keys['KeyA'] || touchLeft;
+  const rightPressed = keys['ArrowRight'] || keys['KeyD'] || touchRight;
+
+  if (leftPressed) carX -= turnSpeed * dt;
+  if (rightPressed) carX += turnSpeed * dt;
+
+  // Ограничение по дороге
+  carX = Math.max(-ROAD_WIDTH/2 + 1, Math.min(ROAD_WIDTH/2 - 1, carX));
+  
+  // Наклон машины при повороте
+  const targetTilt = (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0);
+  car.rotation.z += (targetTilt * 0.1 - car.rotation.z) * 0.1;
+
+  // Обновляем позицию
+  car.position.x = carX;
+  if (denis) denis.position.x = carX + 0.3; // Денис внутри машины чуть смещен
+
+  // Двигаем мир навстречу (эффект скорости)
+  const moveSpeed = carSpeed * 0.5;
+  
+  roadMarkings.forEach(line => {
+    line.position.z += moveSpeed * dt;
+    if (line.position.z > 10) line.position.z -= 500;
+  });
+
+  roadPillars.forEach(pillar => {
+    pillar.position.z += moveSpeed * dt;
+    if (pillar.position.z > 10) pillar.position.z -= 500;
+  });
+
+  // Тряска камеры на скорости
+  const shake = carSpeed > 100 ? (Math.random() - 0.5) * 0.05 : 0;
+  camera.position.x = carX + shake;
+  camera.position.y = 4 + shake;
+  camera.lookAt(carX, 1, -10);
 }
 
 const clock = new THREE.Clock();
@@ -266,9 +353,9 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   
   if (denisMixer.mixer) denisMixer.mixer.update(dt);
-  
-  if (denis) {
-    // Коллизия: не даем уйти ниже заданной высоты
+  updateDriving(dt);
+
+  if (denis && !state.isDriving) {
     if (denis.position.y < DENIS_Y) denis.position.y = DENIS_Y;
   }
 
@@ -282,23 +369,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-function moveCamera(toPos, toLook, duration, onComplete) {
-  const fromPos = camera.position.clone();
-  const fromLook = new THREE.Vector3(0,1,0);
-  const start = performance.now();
-  const durMs = duration * 1000;
-  function tick() {
-    const t = Math.min(1, (performance.now() - start) / durMs);
-    const k = t * t * (3 - 2 * t);
-    camera.position.lerpVectors(fromPos, toPos, k);
-    const currentLook = new THREE.Vector3().lerpVectors(fromLook, toLook, k);
-    camera.lookAt(currentLook);
-    if (t < 1) requestAnimationFrame(tick);
-    else if (onComplete) onComplete();
-  }
-  tick();
-}
-
+// --- ЛОГИКА НОВЕЛЛЫ ---
 const vnEl = document.getElementById('vn');
 const speakerEl = document.getElementById('speaker');
 const textEl = document.getElementById('text');
@@ -344,6 +415,21 @@ vnEl.addEventListener('click', () => { if (state.scene === 'dialog' && state.onA
 const cineEl = document.getElementById('cine');
 const cineCaption = document.getElementById('cineCaption');
 
+function moveCamera(toPos, toLook, duration, onComplete) {
+  const fromPos = camera.position.clone();
+  const start = performance.now();
+  const durMs = duration * 1000;
+  function tick() {
+    const t = Math.min(1, (performance.now() - start) / durMs);
+    const k = t * t * (3 - 2 * t);
+    camera.position.lerpVectors(fromPos, toPos, k);
+    camera.lookAt(toLook);
+    if (t < 1) requestAnimationFrame(tick);
+    else if (onComplete) onComplete();
+  }
+  tick();
+}
+
 function runCutscene({ setup, cameraPos, lookAt, caption, duration, onComplete }) {
   state.scene = 'cutscene'; vnEl.classList.remove('active');
   cineEl.classList.add('active'); cineEl.classList.remove('show');
@@ -361,27 +447,15 @@ function runCutscene({ setup, cameraPos, lookAt, caption, duration, onComplete }
   else setTimeout(finish, duration * 1000);
 }
 
-// Специальная функция для управления анимациями Дениса
 function setDenisAnimation(animName, play = true) {
   if (!denisMixer.mixer) return;
-  
-  // Останавливаем все анимации
   Object.values(denisMixer.actions).forEach(a => a.stop());
-  
   const action = denisMixer.actions[animName];
   if (action) {
     action.reset();
     action.setLoop(THREE.LoopRepeat);
     action.play();
-    
-    // Если play = false, замораживаем анимацию (для "turn 90 right")
-    if (!play) {
-      action.timeScale = 0; 
-    } else {
-      action.timeScale = 1;
-    }
-  } else {
-    console.warn('Анимация не найдена:', animName);
+    action.timeScale = play ? 1 : 0;
   }
 }
 
@@ -390,12 +464,9 @@ function startGame() {
   
   if (denis) {
     denis.visible = true;
-    // Применяем захардкоженные настройки
     denis.scale.setScalar(DENIS_SCALE);
     denis.position.set(3.5, DENIS_Y, 1.5); 
     denis.rotation.y = -1.0; 
-    
-    // Включаем Idle (turn 90 right) БЕЗ воспроизведения (замороженным)
     setDenisAnimation(DENIS_IDLE_ANIM, false);
   }
   if (car) {
@@ -418,7 +489,7 @@ function startGame() {
             text: 'Сегодня — последняя гонка. Или последний шанс.',
             onNext: () => {
               showChoices([
-                { text: 'Сесть за руль и уехать', onSelect: () => pathDrive() },
+                { text: 'Сесть за руль и уехать', onSelect: () => startDriving() },
                 { text: 'Осмотреть двигатель', onSelect: () => pathInspect() }
               ]);
             }
@@ -429,33 +500,52 @@ function startGame() {
   });
 }
 
-function pathDrive() {
+// --- РЕЖИМ ЕЗДЫ ---
+function startDriving() {
+  // Катсцена посадки в машину
   if (denis) {
-    denis.position.set(2, DENIS_Y, 0);
-    denis.rotation.y = -Math.PI / 2;
-    // Включаем ходьбу (Walk) с воспроизведением
-    setDenisAnimation(DENIS_WALK_ANIM, true);
+    denis.position.set(0.3, DENIS_Y - 0.2, 0); // Сажаем в машину
+    denis.rotation.y = 0;
+    setDenisAnimation(DENIS_IDLE_ANIM, false);
   }
-  runCutscene({
-    caption: 'Двигатель просыпается с низким рыком.',
-    duration: 5,
-    cameraPos: new THREE.Vector3(-6, 2.5, 6),
-    lookAt: new THREE.Vector3(0, 1, 1),
-    onComplete: () => {
-      showDialog({
-        speaker: 'Денис',
-        text: 'Сцепление схватывает. Город остаётся позади.',
-        onNext: () => endGame('Ты выбрал дорогу. Гонка началась.')
-      });
-    }
+  
+  moveCamera(new THREE.Vector3(0, 4, 12), new THREE.Vector3(0, 1, 0), 2, () => {
+    state.isDriving = true;
+    speedHud.classList.add('active');
+    mobileControls.classList.add('active');
+    carSpeed = 50; // Начальная скорость
+
+    // Включаем газ
+    showDialog({
+      speaker: 'Денис',
+      text: 'Поехали.',
+      onNext: () => {
+        // Скрываем диалог и отпускаем управление
+        vnEl.classList.remove('active');
+        state.scene = 'gameplay';
+      }
+    });
   });
 }
 
+// Управление
+const keys = {};
+let touchLeft = false;
+let touchRight = false;
+
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup', e => keys[e.code] = false);
+
+document.getElementById('btnLeft').addEventListener('touchstart', (e) => { e.preventDefault(); touchLeft = true; });
+document.getElementById('btnLeft').addEventListener('touchend', () => { touchLeft = false; });
+document.getElementById('btnRight').addEventListener('touchstart', (e) => { e.preventDefault(); touchRight = true; });
+document.getElementById('btnRight').addEventListener('touchend', () => { touchRight = false; });
+
+// Ветка осмотра (осталась как была)
 function pathInspect() {
   if (denis) {
     denis.position.set(0, DENIS_Y, 3.5); 
     denis.rotation.y = Math.PI; 
-    // Снова замораживаем Idle
     setDenisAnimation(DENIS_IDLE_ANIM, false);
   }
   runCutscene({
@@ -467,7 +557,7 @@ function pathInspect() {
       showDialog({
         speaker: 'Денис',
         text: 'Двигатель в порядке. Но что-то не так с проводкой.',
-        onNext: () => endGame('Ты нашёл записку. Но это уже другая история.')
+        onNext: () => endGame('Ты нашёл записку.')
       });
     }
   });
