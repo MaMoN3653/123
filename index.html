@@ -15,7 +15,6 @@
   #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8) 100%)}
 
-  /* HUD */
   #scoreHud{position:absolute;left:20px;top:20px;z-index:10;display:none;
     color:var(--gold);font-family:monospace;font-size:28px;font-weight:bold;
     text-shadow:0 0 10px rgba(255,213,79,.5)}
@@ -25,7 +24,6 @@
     text-shadow:0 0 10px rgba(255,255,255,.3)}
   #speedHud.active{display:block}
 
-  /* Кнопки управления для мобилки */
   #mobileControls{position:absolute;bottom:20px;left:0;right:0;z-index:10;display:none;
     justify-content:space-between;padding:0 20px;pointer-events:none}
   #mobileControls.active{display:flex}
@@ -139,7 +137,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const ASSETS = { ferrari: 'ferrari.glb', denis: 'denis.glb' };
+// Добавили Маккуина в список ассетов
+const ASSETS = { 
+  ferrari: 'ferrari.glb', 
+  denis: 'denis.glb', 
+  mcqueen: 'lightning_mcqueen_v2.glb' 
+};
+
 const DENIS_SCALE = 1.7;
 const DENIS_Y = 0.6;
 const DENIS_IDLE_ANIM = "turn 90 right";
@@ -149,6 +153,7 @@ const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onA
 
 let car = null;
 let denis = null;
+let mcqueenTemplate = null; // Эталонная модель для клонирования
 const denisMixer = { mixer: null, actions: {} };
 
 let carSpeed = 0;
@@ -227,41 +232,24 @@ function createRoad() {
 }
 createRoad();
 
-// --- ГЕНЕРАЦИЯ ПРЕПЯТСТВИЙ (Машины из кубов) ---
-const obsColors = [0x2244ff, 0x44ff44, 0xffaa00, 0xffffff];
+// --- ГЕНЕРАЦИЯ МАККУИНОВ ---
 function spawnObstacle() {
-  const group = new THREE.Group();
-  const color = obsColors[Math.floor(Math.random() * obsColors.length)];
-  const mat = new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.5 });
-  
-  // Кузов
-  const body = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 4), mat);
-  body.position.y = 0.5;
-  body.castShadow = true;
-  group.add(body);
-  
-  // Крыша
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.8, 2), mat);
-  roof.position.set(0, 1.4, 0);
-  roof.castShadow = true;
-  group.add(roof);
-  
-  // Фары
-  const lightMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff });
-  const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.1), lightMat);
-  l1.position.set(0.6, 0.6, 2);
-  group.add(l1);
-  const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.1), lightMat);
-  l2.position.set(-0.6, 0.6, 2);
-  group.add(l2);
+  if (!mcqueenTemplate) return;
 
+  // Клонируем модель Маккуина
+  const clone = mcqueenTemplate.clone(true); // true - глубокое клонирование (включая материалы)
+  
+  // ВАЖНО: настройки поворота и масштаба для Маккуина
+  // Если машина смотрит не туда, меняем rotation.y (0, Math.PI/2, -Math.PI/2, Math.PI)
+  clone.rotation.y = 0; 
+  
   // Позиция (случайная полоса, вдалеке)
   const lanes = [-4, 0, 4];
-  group.position.x = lanes[Math.floor(Math.random() * lanes.length)];
-  group.position.z = -200;
+  clone.position.x = lanes[Math.floor(Math.random() * lanes.length)];
+  clone.position.z = -200;
   
-  scene.add(group);
-  obstacles.push(group);
+  scene.add(clone);
+  obstacles.push(clone);
 }
 
 const loader = new GLTFLoader();
@@ -285,16 +273,24 @@ function loadAsset(name, url) {
 
 async function preload() {
   const bar = document.getElementById('progressBar');
+  let loadedCount = 0;
+  const totalCount = 3; // Теперь у нас 3 модели
+
   try {
     await loadAsset('ferrari', ASSETS.ferrari);
-    bar.style.width = '50%';
+    loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
+
     await loadAsset('denis', ASSETS.denis);
-    bar.style.width = '100%';
+    loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
+
+    await loadAsset('mcqueen', ASSETS.mcqueen);
+    loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
+
     document.getElementById('loader').classList.add('hide');
     document.getElementById('start').classList.add('active');
     prepareScene();
   } catch (e) {
-    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>${e.message || ''}</span>`;
+    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>Проверьте, что файлы лежат на GitHub.<br>${e.message || ''}</span>`;
   }
 }
 preload();
@@ -343,20 +339,28 @@ function prepareScene() {
       });
     }
   }
+
+  if (assets.mcqueen) {
+    // Нормализуем Маккуина по длине (как машину, 4.5 м)
+    const result = createFixedModel(assets.mcqueen.scene, 4.5, true);
+    mcqueenTemplate = result.wrapper;
+    
+    // Если Маккуин смотрит задом наперед (встречные машины едут на нас),
+    // нам нужно развернуть его на 180 градусов.
+    // Раскомментируйте и покрутите, если он едет спиной вперед:
+    // mcqueenTemplate.rotation.y = Math.PI; 
+  }
 }
 
-// --- ЛОГИКА ВОЖДЕНИЯ И СТОЛКНОВЕНИЙ ---
 function updateDriving(dt) {
   if (!state.isDriving || state.isGameOver) return;
 
-  // Разгон и очки за скорость
   if (carSpeed < 180) carSpeed += 15 * dt;
   speedHud.textContent = Math.round(carSpeed) + ' км/ч';
 
   score += carSpeed * dt * 0.1;
   scoreHud.textContent = 'Очки: ' + Math.floor(score);
 
-  // Управление
   const turnSpeed = carSpeed * 0.05;
   const left = keys['ArrowLeft'] || keys['KeyA'] || touchLeft;
   const right = keys['ArrowRight'] || keys['KeyD'] || touchRight;
@@ -372,7 +376,6 @@ function updateDriving(dt) {
   car.position.x = carX;
   if (denis) denis.position.x = carX - 0.4;
 
-  // Двигаем мир
   const moveSpeed = carSpeed * 0.5;
   
   roadMarkings.forEach(line => {
@@ -385,7 +388,6 @@ function updateDriving(dt) {
     if (pillar.position.z > 10) pillar.position.z -= 500;
   });
 
-  // Препятствия
   spawnTimer += dt;
   if (spawnTimer > 2.0) {
     spawnObstacle();
@@ -396,20 +398,18 @@ function updateDriving(dt) {
     const obs = obstacles[i];
     obs.position.z += moveSpeed * dt;
 
-    // Столкновение (проверка дистанции)
+    // Столкновение
     if (Math.abs(obs.position.z - car.position.z) < 3 && Math.abs(obs.position.x - carX) < 2.5) {
       triggerGameOver();
       return;
     }
 
-    // Если уехала далеко назад — удаляем
     if (obs.position.z > 20) {
       scene.remove(obs);
       obstacles.splice(i, 1);
     }
   }
 
-  // Тряска камеры
   const shake = carSpeed > 100 ? (Math.random() - 0.5) * 0.05 : 0;
   camera.position.x = carX + shake;
   camera.position.y = 4 + shake;
@@ -420,15 +420,14 @@ function triggerGameOver() {
   state.isGameOver = true;
   carSpeed = 0;
   
-  // Взрыв (просто красная вспышка)
   scene.background = new THREE.Color(0xff0000);
   setTimeout(() => scene.background = new THREE.Color(0x0a0a1a), 200);
 
   showDialog({
     speaker: 'Авария',
-    text: `Вы врезались! Ваш результат: ${Math.floor(score)} очков.`,
+    text: `Вы врезались в Маккуина! Ваш результат: ${Math.floor(score)} очков.`,
     onNext: () => {
-      location.reload(); // Перезапуск
+      location.reload();
     }
   });
 }
@@ -588,14 +587,12 @@ function startGame() {
 
 function startDriving() {
   if (denis) {
-    // САЖАЕМ ЗА РУЛЬ
     denis.position.set(-0.4, DENIS_Y - 0.6, 0.2); 
     denis.rotation.y = Math.PI; 
     
     setDenisAnimation(DENIS_WALK_ANIM, false);
     if (denisMixer.actions[DENIS_WALK_ANIM]) denisMixer.actions[DENIS_WALK_ANIM].time = 0.5;
 
-    // ГНЁМ НОГИ
     denis.traverse((child) => {
       if (child.isBone) {
         const name = child.name.toLowerCase();
@@ -614,7 +611,7 @@ function startDriving() {
 
     showDialog({
       speaker: 'Денис',
-      text: 'Поехали. Уворачивайся от машин!',
+      text: 'Поехали. Уворачивайся от Маккуинов!',
       onNext: () => {
         vnEl.classList.remove('active');
         state.scene = 'gameplay';
