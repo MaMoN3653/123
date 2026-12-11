@@ -156,10 +156,9 @@ const ASSETS = {
 
 const DENIS_SCALE = 1.7;
 const DENIS_Y = 0.6;
-// Используем анимации из списка
 const ANIM_IDLE = "Walk Formal"; 
 const ANIM_WALK = "Walk"; 
-const ANIM_FLIP = "Roll"; // или "Jog To Flip"
+const ANIM_FLIP = "Roll"; 
 
 const TARGET_DISTANCE = 3000;
 
@@ -334,10 +333,11 @@ async function preload() {
 }
 preload();
 
-function createFixedModel(gltfScene, targetSize, scaleByLength) {
+function createFixedModel(gltfScene, targetSize, scaleByLength, faceOpposite = false) {
   const wrapper = new THREE.Group();
   gltfScene.position.set(0, 0, 0);
-  gltfScene.rotation.set(0, 0, 0);
+  // Если faceOpposite = true, поворачиваем саму модель
+  gltfScene.rotation.set(0, faceOpposite ? Math.PI : 0, 0);
   gltfScene.scale.set(1, 1, 1);
   
   const box = new THREE.Box3().setFromObject(gltfScene);
@@ -378,9 +378,8 @@ function prepareScene() {
   }
 
   if (assets.mcqueen) {
-    mcqueenTemplate = createFixedModel(assets.mcqueen.scene, 4.5, true).wrapper;
-    // РАЗВОРАЧИВАЕМ МАККУИНА, ЧТОБЫ ОН ЕХАЛ НАВСТРЕЧУ
-    mcqueenTemplate.rotation.y = Math.PI; 
+    // ВАЖНО: Передаем true, чтобы повернуть сам меш Маккуина на 180 градусов (навстречу)
+    mcqueenTemplate = createFixedModel(assets.mcqueen.scene, 4.5, true, true).wrapper;
   }
 }
 
@@ -608,10 +607,8 @@ function startGame() {
   if (denis) {
     denis.visible = true;
     denis.scale.setScalar(DENIS_SCALE);
-    // Ставим Дениса чуть поодаль от машины
     denis.position.set(5, DENIS_Y, 3); 
     denis.rotation.y = -1.5; 
-    // СТОИТ (Walk Formal на паузе на 0.5 сек, чтобы руки были опущены)
     setDenisAnimation(ANIM_IDLE, false, 0.5);
   }
   if (car) {
@@ -645,7 +642,6 @@ function startGame() {
   });
 }
 
-// --- КАТСЦЕНА ПОСАДКИ ---
 function cinematicEntry() {
   runCutscene({
     caption: 'Денис направляется к машине...',
@@ -653,13 +649,11 @@ function cinematicEntry() {
     cameraPos: new THREE.Vector3(6, 2, 6),
     lookAt: new THREE.Vector3(2, 1, 1),
     setup: () => {
-      // ИДЁТ К МАШИНЕ
       setDenisAnimation(ANIM_WALK, true);
       denis.position.set(3, DENIS_Y, 2);
       denis.rotation.y = -Math.PI / 2;
     },
     onComplete: () => {
-      // САЛЬТО В МАШИНУ
       runCutscene({
         caption: 'Трюк прямо в окно!',
         duration: 1.5,
@@ -671,7 +665,6 @@ function cinematicEntry() {
           denis.rotation.y = -Math.PI / 2;
         },
         onComplete: () => {
-          // СИДИТ В МАШИНЕ
           denis.position.set(-0.4, DENIS_Y - 0.6, 0.2); 
           denis.rotation.y = Math.PI; 
           setDenisAnimation(ANIM_IDLE, false, 0.5);
@@ -706,6 +699,7 @@ function startDriving() {
           speaker: 'Неизвестный в наушнике',
           text: 'Денис, за тобой хвост! Это Маккуины из службы безопасности. Не дай им догнать!',
           onNext: () => {
+            // УБИРАЕМ ВСПЛЫВАЮЩИЙ ТЕКСТ ВО ВРЕМЯ ИГРЫ
             vnEl.classList.remove('active');
             state.scene = 'gameplay';
           }
@@ -742,62 +736,114 @@ function pathInspect() {
       showDialog({
         speaker: 'Денис',
         text: 'Двигатель в порядке. Но что-то не так с проводкой.',
-        onNext: () => endGame('ОТКАЗ', 'Ты нашёл записку. Но время упущено. Погоня началась без тебя.')
+        onNext: () => endGame('ОТКАЗ', 'Ты нашёл записку. Но время упущено.')
       });
     }
   });
 }
 
-// --- КОНЦОВКИ ---
+// --- ГЛАВА 2: ПРОДОЛЖЕНИЕ СЮЖЕТА ---
 function triggerFinish() {
   state.isDriving = false;
   carSpeed = 0;
   
+  // Очищаем препятствия
+  obstacles.forEach(obs => scene.remove(obs));
+  obstacles = [];
+
   if (crashes === 0) {
-    showDialog({
-      speaker: 'Денис',
-      text: 'Идеальная езда. Ни одной царапины. Я всё ещё помню, как это делается.',
-      onNext: () => {
+    runCutscene({
+      caption: 'Идеальная езда. Ты добираешься до места.',
+      duration: 3,
+      cameraPos: new THREE.Vector3(0, 3, 8),
+      lookAt: new THREE.Vector3(0, 1, 0),
+      onComplete: () => {
         showDialog({
-          speaker: 'Заказчик',
-          text: '«Ты приехал первым. И машина цела. Добро пожаловать в высшую лигу, Денис».',
-          onNext: () => endGame('ИДЕАЛЬНЫЙ ФИНИШ', 'Ты доставил машину в идеальном состоянии.\nТы стал легендой ночных гонок!')
+          speaker: 'Денис',
+          text: 'Ни одной царапины. Машина в идеальном состоянии. Где заказчик?',
+          onNext: () => nextChapter('Идеальный финиш.')
         });
       }
     });
   } else if (crashes <= 3) {
-    showDialog({
-      speaker: 'Денис',
-      text: 'Пара вмятин от этих Маккуинов, но мы на месте.',
-      onNext: () => {
+    runCutscene({
+      caption: 'Пара вмятин, но мы на месте.',
+      duration: 3,
+      cameraPos: new THREE.Vector3(0, 3, 8),
+      lookAt: new THREE.Vector3(0, 1, 0),
+      onComplete: () => {
         showDialog({
-          speaker: 'Заказчик',
-          text: '«Ты опоздал, и машина побита. Но ты выполнил работу. Сойдет».',
-          onNext: () => endGame('ХОРОШИЙ ФИНИШ', 'Ты доставил машину, но с повреждениями.\nЗаказчик не в восторге, но заплатит.')
+          speaker: 'Денис',
+          text: 'Машина побита, но доехала. Могло быть хуже.',
+          onNext: () => nextChapter('Хороший финиш.')
         });
       }
     });
   } else {
-    showDialog({
-      speaker: 'Денис',
-      text: 'Машина еле дышит... Я подвел её.',
-      onNext: () => {
+    runCutscene({
+      caption: 'Машина еле дышит.',
+      duration: 3,
+      cameraPos: new THREE.Vector3(0, 3, 8),
+      lookAt: new THREE.Vector3(0, 1, 0),
+      onComplete: () => {
         showDialog({
-          speaker: 'Заказчик',
-          text: '«Ты разбил машину в хлам. Ты знаешь, сколько она стоит?».',
-          onNext: () => endGame('ПРОВАЛ', 'Ты уничтожил машину.\nТебе придется скрываться.')
+          speaker: 'Денис',
+          text: 'Я её почти уничтожил...',
+          onNext: () => nextChapter('Плохой финиш.')
         });
       }
     });
   }
 }
 
-function endGame(title, text) {
-  showDialog({
-    speaker: title,
-    text: text + '\n\nСпасибо за игру. Нажмите, чтобы начать заново.',
-    onNext: () => {
-      location.reload();
+// Сюжетный поворот
+function nextChapter(finishState) {
+  // Убираем HUD
+  hud.classList.remove('active');
+  mobileControls.classList.remove('active');
+
+  // Катсцена: появляется заказчик
+  runCutscene({
+    caption: 'Финиш. Темный переулок. Никого нет...',
+    duration: 4,
+    cameraPos: new THREE.Vector3(0, 2, 6),
+    lookAt: new THREE.Vector3(0, 1, 0),
+    setup: () => {
+      // Телепортируем Дениса из машины наружу (чтобы он поговорил)
+      denis.position.set(-1.5, DENIS_Y, 2);
+      denis.rotation.y = 0.5;
+      setDenisAnimation(ANIM_IDLE, false, 0.5);
+    },
+    onComplete: () => {
+      showDialog({
+        speaker: 'Денис',
+        text: 'Я на месте. ' + finishState + ' Но здесь никого нет.',
+        onNext: () => {
+          showDialog({
+            speaker: 'Неизвестный',
+            text: '«Это не финиш, Денис. Это проверка».',
+            onNext: () => {
+              showDialog({
+                speaker: 'Денис',
+                text: 'Кто ты? Зачем я гнал машину через весь город?',
+                onNext: () => {
+                  showDialog({
+                    speaker: 'Неизвестный',
+                    text: '«Мне нужно было проверить, сможешь ли ты доставить груз. И ты справился. В следующей главе я расскажу, что на самом деле в багажнике твоей Ferrari...».',
+                    onNext: () => {
+                      showDialog({
+                        speaker: 'Глава 2',
+                        text: 'ПРОДОЛЖЕНИЕ СЛЕДУЕТ...\n\n(В следующей главе мы узнаем, что находится в багажнике и почему за Денисом охотятся).\n\nОбновите страницу, чтобы сыграть заново.',
+                        onNext: () => location.reload()
+                      });
+                    }
+                  });
+                }
+              });
+            }
+          });
+        }
+      });
     }
   });
 }
