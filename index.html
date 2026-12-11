@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Ferrari: Ночная смена</title>
+<title>Ferrari: Ночная смена — Глава 1</title>
 <style>
   :root{--gold:#ffd54f;--bg:#0b0d12;--panel:rgba(10,12,18,.85)}
   *{box-sizing:border-box}
@@ -105,7 +105,7 @@
   </div>
 
   <div id="loader">
-    <h2>ЗАГРУЗКА</h2>
+    <h2>ЗАГРУЗКА ГЛАВЫ 1</h2>
     <div id="progressWrap"><div id="progressBar"></div></div>
     <div id="loadStatus">Инициализация...</div>
   </div>
@@ -306,7 +306,6 @@ loader.setDRACOLoader(draco);
 const assets = {};
 const progress = { ferrari: 0, denis: 0, mcqueen: 0 };
 
-// ЗАЩИТА ОТ >100%
 function updateProgress(name, percent) {
   if (percent > 100) percent = 100;
   if (percent < 0) percent = 0;
@@ -769,59 +768,20 @@ function triggerFinish() {
   obstacles.forEach(obs => scene.remove(obs));
   obstacles = [];
 
-  if (crashes === 0) {
-    runCutscene({
-      caption: 'Идеальная езда. Ты добираешься до места.',
-      duration: 3,
-      cameraPos: new THREE.Vector3(0, 3, 8),
-      lookAt: new THREE.Vector3(0, 1, 0),
-      onComplete: () => {
-        showDialog({
-          speaker: 'Денис',
-          text: 'Ни одной царапины. Машина в идеальном состоянии. Где заказчик?',
-          onNext: () => nextChapter('Идеальный финиш.')
-        });
-      }
-    });
-  } else if (crashes <= 3) {
-    runCutscene({
-      caption: 'Пара вмятин, но мы на месте.',
-      duration: 3,
-      cameraPos: new THREE.Vector3(0, 3, 8),
-      lookAt: new THREE.Vector3(0, 1, 0),
-      onComplete: () => {
-        showDialog({
-          speaker: 'Денис',
-          text: 'Машина побита, но доехала. Могло быть хуже.',
-          onNext: () => nextChapter('Хороший финиш.')
-        });
-      }
-    });
-  } else {
-    runCutscene({
-      caption: 'Машина еле дышит.',
-      duration: 3,
-      cameraPos: new THREE.Vector3(0, 3, 8),
-      lookAt: new THREE.Vector3(0, 1, 0),
-      onComplete: () => {
-        showDialog({
-          speaker: 'Денис',
-          text: 'Я её почти уничтожил...',
-          onNext: () => nextChapter('Плохой финиш.')
-        });
-      }
-    });
-  }
-}
-
-function nextChapter(finishState) {
-  hud.classList.remove('active');
-  mobileControls.classList.remove('active');
+  // Сохраняем результат в localStorage
+  localStorage.setItem('chapter1_crashes', crashes);
+  
+  let finishState = '';
+  if (crashes === 0) finishState = 'Идеальный финиш. Ни одной царапины.';
+  else if (crashes <= 3) finishState = 'Хороший финиш. Машина побита, но доехала.';
+  else finishState = 'Плохой финиш. Машина еле дышит.';
+  
+  localStorage.setItem('chapter1_finishState', finishState);
 
   runCutscene({
-    caption: 'Финиш. Темный переулок. Никого нет...',
-    duration: 4,
-    cameraPos: new THREE.Vector3(0, 2, 6),
+    caption: 'Ты добираешься до места.',
+    duration: 3,
+    cameraPos: new THREE.Vector3(0, 3, 8),
     lookAt: new THREE.Vector3(0, 1, 0),
     setup: () => {
       denis.position.set(-1.5, DENIS_Y, 2);
@@ -829,26 +789,32 @@ function nextChapter(finishState) {
       setDenisAnimation(ANIM_IDLE, false, 0.5);
     },
     onComplete: () => {
+      hud.classList.remove('active');
+      mobileControls.classList.remove('active');
+
       showDialog({
         speaker: 'Денис',
         text: 'Я на месте. ' + finishState + ' Но здесь никого нет.',
         onNext: () => {
           showDialog({
             speaker: 'Неизвестный',
-            text: '«Это не финиш, Денис. Это проверка».',
+            text: '«Это не финиш, Денис. Это проверка. Подойди к багажнику».',
             onNext: () => {
               showDialog({
                 speaker: 'Денис',
-                text: 'Кто ты? Зачем я гнал машину через весь город?',
+                text: 'Багажник? Зачем? Я думал, я просто гоняюсь.',
                 onNext: () => {
                   showDialog({
                     speaker: 'Неизвестный',
-                    text: '«Мне нужно было проверить, сможешь ли ты доставить груз. И ты справился. В следующей главе я расскажу, что на самом деле в багажнике твоей Ferrari...».',
+                    text: '«Открой его. И ты поймешь, во что ввязался».',
                     onNext: () => {
+                      // Здесь происходит переход на вторую главу
                       showDialog({
-                        speaker: 'Глава 2',
-                        text: 'ПРОДОЛЖЕНИЕ СЛЕДУЕТ...\n\n(В следующей главе мы узнаем, что находится в багажнике и почему за Денисом охотятся).\n\nОбновите страницу, чтобы сыграть заново.',
-                        onNext: () => location.reload()
+                        speaker: 'Глава 1 завершена',
+                        text: 'Денис подходит к багажнику и нажимает на кнопку...\n\n(Нажмите, чтобы перейти во 2 Главу).',
+                        onNext: () => {
+                          window.location.href = 'index2.html';
+                        }
                       });
                     }
                   });
@@ -858,6 +824,16 @@ function nextChapter(finishState) {
           });
         }
       });
+    }
+  });
+}
+
+function endGame(title, text) {
+  showDialog({
+    speaker: title,
+    text: text + '\n\nСпасибо за игру. Нажмите, чтобы начать заново.',
+    onNext: () => {
+      location.reload();
     }
   });
 }
