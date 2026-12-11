@@ -304,31 +304,42 @@ draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
 loader.setDRACOLoader(draco);
 
 const assets = {};
+const progress = { ferrari: 0, denis: 0, mcqueen: 0 };
+
+function updateProgress(name, percent) {
+  progress[name] = percent;
+  const total = (progress.ferrari + progress.denis + progress.mcqueen) / 3;
+  document.getElementById('progressBar').style.width = Math.round(total) + '%';
+  document.getElementById('loadStatus').textContent = `Загрузка: ${Math.round(total)}%`;
+}
 
 function loadAsset(name, url) {
   return new Promise((resolve, reject) => {
-    loadStatusEl.textContent = `Загрузка: ${name}...`;
-    loader.load(url, (gltf) => { assets[name] = gltf; resolve(); }, 
-    (xhr) => { if (xhr.total) loadStatusEl.textContent = `Загрузка ${name}: ${Math.round(xhr.loaded / xhr.total * 100)}%`; }, 
-    (err) => reject(err));
+    loader.load(url, (gltf) => { 
+      assets[name] = gltf; 
+      resolve(); 
+    }, (xhr) => {
+      const percent = xhr.total ? (xhr.loaded / xhr.total * 100) : 0;
+      updateProgress(name, percent);
+    }, (err) => reject(err));
   });
 }
 
 async function preload() {
-  const bar = document.getElementById('progressBar');
-  let loadedCount = 0;
-  const totalCount = 3;
-
   try {
-    await loadAsset('ferrari', ASSETS.ferrari); loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
-    await loadAsset('denis', ASSETS.denis); loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
-    await loadAsset('mcqueen', ASSETS.mcqueen); loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
+    // ПАРАЛЛЕЛЬНАЯ ЗАГРУЗКА
+    await Promise.all([
+      loadAsset('ferrari', ASSETS.ferrari),
+      loadAsset('denis', ASSETS.denis),
+      loadAsset('mcqueen', ASSETS.mcqueen)
+    ]);
 
+    document.getElementById('progressBar').style.width = '100%';
     document.getElementById('loader').classList.add('hide');
     document.getElementById('start').classList.add('active');
     prepareScene();
   } catch (e) {
-    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>${e.message || ''}</span>`;
+    document.getElementById('loadStatus').innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>${e.message || ''}</span>`;
   }
 }
 preload();
@@ -336,7 +347,6 @@ preload();
 function createFixedModel(gltfScene, targetSize, scaleByLength, faceOpposite = false) {
   const wrapper = new THREE.Group();
   gltfScene.position.set(0, 0, 0);
-  // Если faceOpposite = true, поворачиваем саму модель
   gltfScene.rotation.set(0, faceOpposite ? Math.PI : 0, 0);
   gltfScene.scale.set(1, 1, 1);
   
@@ -378,7 +388,6 @@ function prepareScene() {
   }
 
   if (assets.mcqueen) {
-    // ВАЖНО: Передаем true, чтобы повернуть сам меш Маккуина на 180 градусов (навстречу)
     mcqueenTemplate = createFixedModel(assets.mcqueen.scene, 4.5, true, true).wrapper;
   }
 }
@@ -699,7 +708,6 @@ function startDriving() {
           speaker: 'Неизвестный в наушнике',
           text: 'Денис, за тобой хвост! Это Маккуины из службы безопасности. Не дай им догнать!',
           onNext: () => {
-            // УБИРАЕМ ВСПЛЫВАЮЩИЙ ТЕКСТ ВО ВРЕМЯ ИГРЫ
             vnEl.classList.remove('active');
             state.scene = 'gameplay';
           }
@@ -742,12 +750,10 @@ function pathInspect() {
   });
 }
 
-// --- ГЛАВА 2: ПРОДОЛЖЕНИЕ СЮЖЕТА ---
 function triggerFinish() {
   state.isDriving = false;
   carSpeed = 0;
   
-  // Очищаем препятствия
   obstacles.forEach(obs => scene.remove(obs));
   obstacles = [];
 
@@ -796,20 +802,16 @@ function triggerFinish() {
   }
 }
 
-// Сюжетный поворот
 function nextChapter(finishState) {
-  // Убираем HUD
   hud.classList.remove('active');
   mobileControls.classList.remove('active');
 
-  // Катсцена: появляется заказчик
   runCutscene({
     caption: 'Финиш. Темный переулок. Никого нет...',
     duration: 4,
     cameraPos: new THREE.Vector3(0, 2, 6),
     lookAt: new THREE.Vector3(0, 1, 0),
     setup: () => {
-      // Телепортируем Дениса из машины наружу (чтобы он поговорил)
       denis.position.set(-1.5, DENIS_Y, 2);
       denis.rotation.y = 0.5;
       setDenisAnimation(ANIM_IDLE, false, 0.5);
