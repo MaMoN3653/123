@@ -306,9 +306,14 @@ loader.setDRACOLoader(draco);
 const assets = {};
 const progress = { ferrari: 0, denis: 0, mcqueen: 0 };
 
+// ЗАЩИТА ОТ >100%
 function updateProgress(name, percent) {
+  if (percent > 100) percent = 100;
+  if (percent < 0) percent = 0;
+  
   progress[name] = percent;
   const total = (progress.ferrari + progress.denis + progress.mcqueen) / 3;
+  
   document.getElementById('progressBar').style.width = Math.round(total) + '%';
   document.getElementById('loadStatus').textContent = `Загрузка: ${Math.round(total)}%`;
 }
@@ -317,17 +322,19 @@ function loadAsset(name, url) {
   return new Promise((resolve, reject) => {
     loader.load(url, (gltf) => { 
       assets[name] = gltf; 
+      updateProgress(name, 100); 
       resolve(); 
     }, (xhr) => {
-      const percent = xhr.total ? (xhr.loaded / xhr.total * 100) : 0;
-      updateProgress(name, percent);
+      if (xhr.total > 0) {
+        let percent = (xhr.loaded / xhr.total) * 100;
+        updateProgress(name, percent);
+      }
     }, (err) => reject(err));
   });
 }
 
 async function preload() {
   try {
-    // ПАРАЛЛЕЛЬНАЯ ЗАГРУЗКА
     await Promise.all([
       loadAsset('ferrari', ASSETS.ferrari),
       loadAsset('denis', ASSETS.denis),
@@ -335,9 +342,14 @@ async function preload() {
     ]);
 
     document.getElementById('progressBar').style.width = '100%';
-    document.getElementById('loader').classList.add('hide');
-    document.getElementById('start').classList.add('active');
-    prepareScene();
+    document.getElementById('loadStatus').textContent = 'Загрузка завершена!';
+    
+    setTimeout(() => {
+      document.getElementById('loader').classList.add('hide');
+      document.getElementById('start').classList.add('active');
+      prepareScene();
+    }, 500);
+
   } catch (e) {
     document.getElementById('loadStatus').innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>${e.message || ''}</span>`;
   }
