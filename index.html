@@ -137,7 +137,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const ASSETS = { ferrari: 'ferrari.glb?v=2', denis: 'denis.glb?v=2' };
+const ASSETS = { ferrari: 'ferrari.glb?v=3', denis: 'denis.glb?v=3' };
 
 const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null };
 
@@ -204,32 +204,36 @@ loader.setDRACOLoader(draco);
 
 const assets = {};
 
-function loadAsset(name, url) {
+function loadAsset(name, url, onProgress) {
   return new Promise((resolve, reject) => {
     loader.load(url, (gltf) => {
       assets[name] = gltf;
       resolve();
-    }, (xhr) => {
-      if (xhr.total) loadStatusEl.textContent = `Загрузка ${name}: ${Math.round(xhr.loaded / xhr.total * 100)}%`;
-    }, reject);
+    }, onProgress, reject);
   });
 }
 
 async function preload() {
   const bar = document.getElementById('progressBar');
-  try {
-    await loadAsset('ferrari', ASSETS.ferrari);
-    bar.style.width = '50%';
-    await new Promise(r => setTimeout(r, 300));
-    await loadAsset('denis', ASSETS.denis);
-    bar.style.width = '100%';
-    
-    document.getElementById('loader').classList.add('hide');
-    document.getElementById('start').classList.add('active');
-    prepareScene();
-  } catch (e) {
-    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка: ${e.message || ''}</span>`;
+  const total = Object.keys(ASSETS).length;
+  let loaded = 0;
+
+  for (const [name, url] of Object.entries(ASSETS)) {
+    loadStatusEl.textContent = `Скачивание ${name}...`;
+    await loadAsset(name, url, (xhr) => {
+      // Просто пишем сколько скачали в МБ, не считая проценты
+      const mb = (xhr.loaded / 1024 / 1024).toFixed(1);
+      loadStatusEl.textContent = `${name}: ${mb} МБ`;
+    });
+    loaded++;
+    // Полоска заполняется ровно на 50% и 100% после завершения файлов
+    bar.style.width = Math.round(loaded / total * 100) + '%';
+    await new Promise(r => setTimeout(r, 300)); // Пауза для мобилок
   }
+
+  document.getElementById('loader').classList.add('hide');
+  document.getElementById('start').classList.add('active');
+  prepareScene();
 }
 
 preload();
@@ -270,7 +274,6 @@ function prepareScene() {
     const result = createFixedModel(assets.denis.scene, 1.8, false);
     denis = result.wrapper;
     denis.visible = false;
-    // Принудительно поднимаем на 0.1, чтобы не проваливался
     denis.position.y = 0.0; 
     scene.add(denis);
 
@@ -279,7 +282,6 @@ function prepareScene() {
       denisMixer.clips = assets.denis.animations;
       denisMixer.actions = denisMixer.clips.map(clip => denisMixer.mixer.clipAction(clip));
 
-      // Заполняем списки анимаций
       denisMixer.clips.forEach((clip, i) => {
         const opt1 = document.createElement('option');
         opt1.value = i; opt1.textContent = clip.name;
@@ -290,7 +292,6 @@ function prepareScene() {
         walkSelect.appendChild(opt2);
       });
 
-      // Пытаемся угадать Idle и Walk по названию
       const idleIdx = denisMixer.clips.findIndex(c => /idle|stand/i.test(c.name));
       const walkIdx = denisMixer.clips.findIndex(c => /walk|run/i.test(c.name));
       
@@ -300,8 +301,6 @@ function prepareScene() {
   }
 }
 
-// --- ПРИВЯЗКА К ЗЕМЛЕ ---
-// В игровом цикле мы принудительно удерживаем Y на уровне пола (0), чтобы Денис не летал
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
@@ -310,7 +309,6 @@ function animate() {
   if (denisMixer.mixer) denisMixer.mixer.update(dt);
   
   if (denis) {
-    // Коллизия: не даем уйти ниже нуля (если только вы не задали смещение ползунком)
     const minY = parseFloat(ySlider.value);
     if (denis.position.y < minY) denis.position.y = minY;
   }
@@ -325,7 +323,6 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// Слушатели UI
 scaleSlider.addEventListener('input', (e) => {
   if (!denis) return;
   const val = parseFloat(e.target.value);
@@ -360,7 +357,6 @@ function moveCamera(toPos, toLook, duration, onComplete) {
   tick();
 }
 
-// --- ЛОГИКА НОВЕЛЛЫ ---
 const vnEl = document.getElementById('vn');
 const speakerEl = document.getElementById('speaker');
 const textEl = document.getElementById('text');
@@ -440,7 +436,6 @@ function startGame() {
     denis.position.set(3.5, parseFloat(ySlider.value), 1.5); 
     denis.scale.setScalar(parseFloat(scaleSlider.value));
     denis.rotation.y = -1.0; 
-    // Запускаем выбранную Idle-анимацию
     playDenisAnim(idleSelect);
   }
   if (car) {
@@ -478,7 +473,6 @@ function pathDrive() {
   if (denis) {
     denis.position.set(2, parseFloat(ySlider.value), 0);
     denis.rotation.y = -Math.PI / 2;
-    // Включаем выбранную ходьбу
     playDenisAnim(walkSelect);
   }
   runCutscene({
