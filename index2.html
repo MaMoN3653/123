@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Ferrari: Ночная смена — Глава 2</title>
+<style>
+  :root{--gold:#ffd54f;--bg:#0b0d12;--panel:rgba(10,12,18,.85);--danger:#ff3333}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:#fff;
+    font-family:"Segoe UI",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  #game{position:fixed;inset:0}
+  #three{position:absolute;inset:0;z-index:1}
+  #three canvas{display:block;width:100%;height:100%}
+  #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
+    background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8) 100%)}
+
+  #hud{position:absolute;inset:0;z-index:10;pointer-events:none;display:none}
+  #hud.active{display:block}
+  
+  #timerHud{position:absolute;left:50%;top:20px;transform:translateX(-50%);
+    color:var(--danger);font-family:monospace;font-size:28px;font-weight:bold;
+    text-shadow:0 0 15px rgba(255,50,50,.8);text-align:center}
+  #timerHud span{font-size:14px;color:#fff;display:block;margin-top:5px;text-shadow:none}
+
+  #mobileControls{position:absolute;bottom:20px;left:0;right:0;z-index:10;display:none;
+    justify-content:space-between;padding:0 20px;pointer-events:none}
+  #mobileControls.active{display:flex}
+  .dpad{display:grid;grid-template-columns:repeat(3, 60px);grid-template-rows:repeat(3, 60px);gap:5px}
+  .control-btn{background:rgba(10,12,18,.6);border:2px solid rgba(255,255,255,.3);
+    border-radius:12px;color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center;
+    pointer-events:auto;user-select:none}
+  .control-btn:active{background:rgba(255,213,79,.4);border-color:var(--gold)}
+
+  #loader{position:absolute;inset:0;z-index:100;background:#05070c;display:flex;
+    flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
+  #loader.hide{opacity:0;pointer-events:none}
+  #loader h2{color:var(--gold);letter-spacing:2px;margin:0}
+  #progressWrap{width:min(80vw,400px);height:6px;background:#222;border-radius:3px;overflow:hidden}
+  #progressBar{height:100%;width:0%;background:var(--gold);transition:width .2s}
+  #loadStatus{font-size:14px;color:#9aa4b2;min-height:1.2em;text-align:center;max-width:80vw}
+
+  #vn{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;justify-content:flex-end;
+      padding:0 0 max(16px,env(safe-area-inset-bottom));cursor:pointer}
+  #vn.active{display:flex}
+  #portrait{position:absolute;left:0;bottom:0;width:min(38vw,420px);height:auto;z-index:2;
+    pointer-events:none;filter:drop-shadow(0 0 24px rgba(0,0,0,.8));display:none}
+  #dialog{position:relative;z-index:3;margin:0 auto;width:min(92vw,980px);
+    background:var(--panel);border:1px solid rgba(255,213,79,.35);border-radius:14px;
+    padding:16px 20px 18px;backdrop-filter:blur(8px);box-shadow:0 10px 40px rgba(0,0,0,.6)}
+  #speaker{color:var(--gold);font-weight:700;letter-spacing:.5px;margin-bottom:6px;font-size:15px}
+  #text{font-size:clamp(15px,2.2vw,19px);line-height:1.55;min-height:3.2em}
+  #hint{margin-top:10px;color:#9aa4b2;font-size:12px;text-align:right;opacity:0;transition:opacity .3s}
+
+  #cine{position:absolute;inset:0;z-index:3;display:none;pointer-events:none}
+  #cine.active{display:block}
+  #cine .bar{position:absolute;left:0;right:0;height:10vh;background:#000;transition:height .8s ease}
+  #cine .bar.top{top:0}
+  #cine .bar.bottom{bottom:0}
+  #cine.show .bar{height:0}
+  #cine .caption{position:absolute;left:0;right:0;bottom:12vh;text-align:center;
+    font-size:clamp(18px,3vw,28px);letter-spacing:1px;color:#fff;opacity:0;transition:opacity .8s;
+    text-shadow:0 2px 12px #000, 0 0 30px #000}
+  #cine .caption.show{opacity:1}
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="three"></div>
+  <div id="vignette"></div>
+  
+  <div id="hud">
+    <div id="timerHud">ВЫЖИВИ: 30.0<span>Бомжи накажут за лонгом!</span></div>
+  </div>
+
+  <div id="mobileControls">
+    <div class="dpad" style="grid-column: 1 / 2;">
+      <div></div><div class="control-btn" id="btnUp">▲</div><div></div>
+      <div class="control-btn" id="btnLeft">◀</div><div></div><div class="control-btn" id="btnRight">▶</div>
+      <div></div><div class="control-btn" id="btnDown">▼</div><div></div>
+    </div>
+  </div>
+
+  <div id="loader">
+    <h2>ЗАГРУЗКА ГЛАВЫ 2</h2>
+    <div id="progressWrap"><div id="progressBar"></div></div>
+    <div id="loadStatus">Инициализация...</div>
+  </div>
+
+  <div id="cine">
+    <div class="bar top"></div>
+    <div class="bar bottom"></div>
+    <div class="caption" id="cineCaption"></div>
+  </div>
+
+  <div id="vn">
+    <img id="portrait" alt="">
+    <div id="dialog">
+      <div id="speaker"></div>
+      <div id="text"></div>
+      <div id="hint">▼</div>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const ASSETS = { 
+  ferrari: 'ferrari.glb', 
+  denis: 'denis.glb',
+  kirill: 'kirill.glb' // Пока здесь будет заглушка, если файла нет
+};
+
+// Читаем данные из первой главы
+const prevFinishState = localStorage.getItem('chapter1_finishState') || 'Хороший финиш.';
+const prevCrashes = localStorage.getItem('chapter1_crashes') || '0';
+
+const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null, isPlaying: false, isGameOver: false };
+
+let car = null;
+let denis = null;
+let kirill = null;
+const kirillMixer = { mixer: null, actions: {} };
+
+// Параметры игры
+let timeLeft = 30;
+let kirillSpeed = 8;
+let kirillX = 0;
+let kirillZ = 0;
+let bums = [];
+let spawnTimer = 0;
+
+const container = document.getElementById('three');
+const hud = document.getElementById('hud');
+const timerHud = document.getElementById('timerHud');
+const mobileControls = document.getElementById('mobileControls');
+const loadStatusEl = document.getElementById('loadStatus');
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a2e); 
+scene.fog = new THREE.FogExp2(0x1a1a2e, 0.02);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 2000);
+// Камера сверху
+camera.position.set(0, 20, 15);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+container.appendChild(renderer.domElement);
+
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x222233, 1.0));
+const moonLight = new THREE.DirectionalLight(0xaabbff, 2.0);
+moonLight.position.set(10, 20, 10);
+moonLight.castShadow = true;
+scene.add(moonLight);
+
+// Земля (асфальт)
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(200, 200),
+  new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.9 })
+);
+ground.rotation.x = -Math.PI/2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Сетка для ориентации
+const grid = new THREE.GridHelper(200, 50, 0x444444, 0x333333);
+grid.position.y = 0.01;
+scene.add(grid);
+
+const loader = new GLTFLoader();
+const draco = new DRACOLoader();
+draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+loader.setDRACOLoader(draco);
+
+const assets = {};
+
+function loadAsset(name, url) {
+  return new Promise((resolve) => {
+    loader.load(url, (gltf) => { 
+      assets[name] = gltf; 
+      resolve(); 
+    }, (xhr) => {
+      if (xhr.total > 0) {
+        let percent = (xhr.loaded / xhr.total) * 100;
+        document.getElementById('progressBar').style.width = Math.min(100, percent) + '%';
+      }
+    }, (err) => {
+      console.warn('Не удалось загрузить', url, 'Используем заглушку.');
+      resolve(); // Не падаем, если модели нет
+    });
+  });
+}
+
+async function preload() {
+  document.getElementById('loadStatus').textContent = 'Загрузка моделей...';
+  await Promise.all([
+    loadAsset('ferrari', ASSETS.ferrari),
+    loadAsset('denis', ASSETS.denis),
+    loadAsset('kirill', ASSETS.kirill)
+  ]);
+
+  document.getElementById('progressBar').style.width = '100%';
+  document.getElementById('loader').classList.add('hide');
+  prepareScene();
+  startGame();
+}
+preload();
+
+function createFixedModel(gltfScene, targetSize, scaleByLength, faceOpposite = false) {
+  const wrapper = new THREE.Group();
+  gltfScene.position.set(0, 0, 0);
+  gltfScene.rotation.set(0, faceOpposite ? Math.PI : 0, 0);
+  gltfScene.scale.set(1, 1, 1);
+  
+  const box = new THREE.Box3().setFromObject(gltfScene);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+
+  gltfScene.position.x = -center.x;
+  gltfScene.position.z = -center.z;
+  gltfScene.position.y = -box.min.y; 
+  wrapper.add(gltfScene);
+
+  let currentSize = scaleByLength ? Math.max(size.x, size.z) : size.y;
+  const scale = targetSize / (currentSize > 0.001 ? currentSize : 1);
+  wrapper.scale.setScalar(scale);
+  wrapper.updateMatrixWorld(true);
+  
+  return { wrapper };
+}
+
+// Заглушка для Кирилла (если файла нет)
+function createKirillStub() {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.5, 1, 4, 8),
+    new THREE.MeshStandardMaterial({ color: 0x00ff88 })
+  );
+  body.position.y = 1;
+  body.castShadow = true;
+  group.add(body);
+  
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.4, 16, 16),
+    new THREE.MeshStandardMaterial({ color: 0xffaa00 })
+  );
+  head.position.y = 1.8;
+  group.add(head);
+  return group;
+}
+
+function prepareScene() {
+  if (assets.ferrari) {
+    car = createFixedModel(assets.ferrari.scene, 4.5, true).wrapper;
+    car.position.set(0, 0, -5); // Машина сзади
+    car.rotation.y = Math.PI; // Развернута
+    scene.add(car);
+  }
+
+  if (assets.denis) {
+    denis = createFixedModel(assets.denis.scene, 1.8, false).wrapper;
+    denis.position.set(2, 0, -5); // Денис стоит у машины
+    scene.add(denis);
+  }
+
+  if (assets.kirill) {
+    kirill = createFixedModel(assets.kirill.scene, 1.8, false).wrapper;
+    if (assets.kirill.animations) {
+      kirillMixer.mixer = new THREE.AnimationMixer(assets.kirill.scene);
+      assets.kirill.animations.forEach(clip => {
+        kirillMixer.actions[clip.name] = kirillMixer.mixer.clipAction(clip);
+      });
+    }
+    scene.add(kirill);
+  } else {
+    // Если модель не загрузилась, используем заглушку
+    kirill = createKirillStub();
+    kirill.position.set(0, 0, -5);
+    scene.add(kirill);
+  }
+  kirill.visible = false; // Прячем до катсцены
+}
+
+// --- УПРАВЛЕНИЕ ---
+const keys = {};
+let touchUp = false, touchDown = false, touchLeft = false, touchRight = false;
+
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup', e => keys[e.code] = false);
+
+document.getElementById('btnUp').addEventListener('touchstart', (e) => { e.preventDefault(); touchUp = true; });
+document.getElementById('btnUp').addEventListener('touchend', () => { touchUp = false; });
+document.getElementById('btnDown').addEventListener('touchstart', (e) => { e.preventDefault(); touchDown = true; });
+document.getElementById('btnDown').addEventListener('touchend', () => { touchDown = false; });
+document.getElementById('btnLeft').addEventListener('touchstart', (e) => { e.preventDefault(); touchLeft = true; });
+document.getElementById('btnLeft').addEventListener('touchend', () => { touchLeft = false; });
+document.getElementById('btnRight').addEventListener('touchstart', (e) => { e.preventDefault(); touchRight = true; });
+document.getElementById('btnRight').addEventListener('touchend', () => { touchRight = false; });
+
+// --- ЛОГИКА ИГРЫ ---
+function updateGame(dt) {
+  if (!state.isPlaying || state.isGameOver) return;
+
+  // Таймер
+  timeLeft -= dt;
+  timerHud.innerHTML = `ВЫЖИВИ: ${timeLeft.toFixed(1)}<span>Бомжи накажут за лонгом!</span>`;
+  
+  if (timeLeft <= 0) {
+    winGame();
+    return;
+  }
+
+  // Движение Кирилла
+  const moveX = (keys['KeyD'] || keys['ArrowRight'] || touchRight ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] || touchLeft ? 1 : 0);
+  const moveZ = (keys['KeyS'] || keys['ArrowDown'] || touchDown ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] || touchUp ? 1 : 0);
+
+  if (moveX !== 0 || moveZ !== 0) {
+    const length = Math.sqrt(moveX*moveX + moveZ*moveZ);
+    kirillX += (moveX / length) * kirillSpeed * dt;
+    kirillZ += (moveZ / length) * kirillSpeed * dt;
+    
+    // Поворот в сторону движения
+    kirill.rotation.y = Math.atan2(moveX, moveZ);
+    
+    // Анимация ходьбы (если есть)
+    if (kirillMixer.actions['Walk']) {
+      kirillMixer.actions['Walk'].play();
+    }
+  } else {
+    if (kirillMixer.actions['Walk']) {
+      kirillMixer.actions['Walk'].stop();
+    }
+    if (kirillMixer.actions['Walk Formal']) {
+      kirillMixer.actions['Walk Formal'].play();
+      kirillMixer.actions['Walk Formal'].timeScale = 0; // Стоит
+    }
+  }
+
+  // Ограничение поля
+  kirillX = Math.max(-20, Math.min(20, kirillX));
+  kirillZ = Math.max(-20, Math.min(20, kirillZ));
+
+  kirill.position.set(kirillX, 0, kirillZ);
+
+  // Спавн бомжей (каждые 1.5 сек)
+  spawnTimer += dt;
+  if (spawnTimer > 1.5) {
+    spawnBum();
+    spawnTimer = 0;
+  }
+
+  // Движение бомжей
+  for (let i = bums.length - 1; i >= 0; i--) {
+    const bum = bums[i];
+    
+    // Вектор к Кириллу
+    const dx = kirillX - bum.position.x;
+    const dz = kirillZ - bum.position.z;
+    const dist = Math.sqrt(dx*dx + dz*dz);
+    
+    if (dist > 0.1) {
+      // Бомж летит к Кириллу
+      bum.position.x += (dx / dist) * 3 * dt;
+      bum.position.z += (dz / dist) * 3 * dt;
+    }
+
+    // Проверка столкновения (проигрыш)
+    if (dist < 1.5) {
+      loseGame();
+      return;
+    }
+  }
+}
+
+function spawnBum() {
+  // Бомж — это красный куб с глазами
+  const group = new THREE.Group();
+  
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 1.2, 1.2),
+    new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 1 }) // Коричневый (грязный)
+  );
+  body.position.y = 0.6;
+  group.add(body);
+
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0xff0000, emissive: 0xff0000 });
+  const eye1 = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), eyeMat);
+  eye1.position.set(-0.3, 0.8, 0.6);
+  group.add(eye1);
+  const eye2 = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 8), eyeMat);
+  eye2.position.set(0.3, 0.8, 0.6);
+  group.add(eye2);
+
+  // Спавн по краям экрана
+  const edge = Math.floor(Math.random() * 4);
+  if (edge === 0) { group.position.set(-25, 0, Math.random()*40 - 20); } // Лево
+  if (edge === 1) { group.position.set(25, 0, Math.random()*40 - 20); }  // Право
+  if (edge === 2) { group.position.set(Math.random()*40 - 20, 0, -25); } // Верх
+  if (edge === 3) { group.position.set(Math.random()*40 - 20, 0, 25); }  // Низ
+
+  scene.add(group);
+  bums.push(group);
+}
+
+function loseGame() {
+  state.isGameOver = true;
+  state.isPlaying = false;
+  timerHud.innerHTML = 'ТЕБЯ ПОЙМАЛИ!';
+  timerHud.style.color = '#fff';
+  
+  setTimeout(() => {
+    location.reload();
+  }, 2000);
+}
+
+function winGame() {
+  state.isGameOver = true;
+  state.isPlaying = false;
+  hud.classList.remove('active');
+  mobileControls.classList.remove('active');
+  
+  // Очищаем бомжей
+  bums.forEach(b => scene.remove(b));
+  bums = [];
+
+  runCutscene({
+    caption: 'Ты выжил! Но что это было?',
+    duration: 3,
+    cameraPos: new THREE.Vector3(0, 10, 10),
+    lookAt: new THREE.Vector3(0, 0, 0),
+    onComplete: () => {
+      showDialog({
+        speaker: 'Кирилл',
+        text: 'Фух... Эти бомжи из-за лонга чуть не поймали меня. Спасибо, Денис!',
+        onNext: () => {
+          showDialog({
+            speaker: 'Денис',
+            text: 'Погоди... Ты выпрыгнул из багажника моей Ferrari? Что происходит?',
+            onNext: () => {
+              showDialog({
+                speaker: 'Кирилл',
+                text: 'Это длинная история. Нам нужно уходить. Они скоро очухаются.',
+                onNext: () => {
+                  showDialog({
+                    speaker: 'Глава 2 завершена',
+                    text: 'Продолжение следует...\n\nНажмите, чтобы сыграть заново.',
+                    onNext: () => location.href = 'index.html'
+                  });
+                }
+              });
+            }
+          });
+        }
+      });
+    }
+  });
+}
+
+// --- КАТСЦЕНЫ И ДИАЛОГИ ---
+const vnEl = document.getElementById('vn');
+const speakerEl = document.getElementById('speaker');
+const textEl = document.getElementById('text');
+
+function typeText(text, speed = 25) {
+  state.typing = true; state.fullText = text; textEl.textContent = '';
+  let i = 0; clearInterval(state.typeTimer);
+  state.typeTimer = setInterval(() => {
+    textEl.textContent = text.slice(0, ++i);
+    if (i >= text.length) { clearInterval(state.typeTimer); state.typing = false; document.getElementById('hint').style.opacity = '1'; }
+  }, speed);
+}
+
+function finishTyping() {
+  if (state.typing) {
+    clearInterval(state.typeTimer); textEl.textContent = state.fullText;
+    state.typing = false; document.getElementById('hint').style.opacity = '1';
+  }
+}
+
+function showDialog({ speaker, text, onNext }) {
+  state.scene = 'dialog'; vnEl.classList.add('active'); speakerEl.textContent = speaker || '';
+  typeText(text);
+  state.onAdvance = () => {
+    if (state.typing) { finishTyping(); return; }
+    if (onNext) onNext();
+  };
+}
+
+vnEl.addEventListener('click', () => { if (state.scene === 'dialog' && state.onAdvance) state.onAdvance(); });
+
+function moveCamera(toPos, toLook, duration, onComplete) {
+  const fromPos = camera.position.clone();
+  const start = performance.now();
+  const durMs = duration * 1000;
+  function tick() {
+    const t = Math.min(1, (performance.now() - start) / durMs);
+    const k = t * t * (3 - 2 * t);
+    camera.position.lerpVectors(fromPos, toPos, k);
+    camera.lookAt(toLook);
+    if (t < 1) requestAnimationFrame(tick);
+    else if (onComplete) onComplete();
+  }
+  tick();
+}
+
+const cineEl = document.getElementById('cine');
+const cineCaption = document.getElementById('cineCaption');
+
+function runCutscene({ setup, cameraPos, lookAt, caption, duration, onComplete }) {
+  state.scene = 'cutscene'; vnEl.classList.remove('active');
+  cineEl.classList.add('active'); cineEl.classList.remove('show');
+  cineCaption.textContent = caption || ''; cineCaption.classList.remove('show');
+
+  if (setup) setup();
+  setTimeout(() => cineCaption.classList.add('show'), 300);
+
+  const finish = () => {
+    cineEl.classList.remove('active'); cineCaption.classList.remove('show');
+    if (onComplete) onComplete();
+  };
+
+  if (cameraPos && lookAt) moveCamera(cameraPos, lookAt, duration, finish);
+  else setTimeout(finish, duration * 1000);
+}
+
+// --- СТАРТ ИГРЫ ---
+function startGame() {
+  // Воспроизводим первую катсцену
+  runCutscene({
+    caption: 'Денис подходит к багажнику...',
+    duration: 2,
+    cameraPos: new THREE.Vector3(3, 4, 2),
+    lookAt: new THREE.Vector3(0, 1, -5),
+    setup: () => {
+      car.position.set(0, 0, -5);
+    },
+    onComplete: () => {
+      // Сальто Кирилла из багажника
+      kirill.visible = true;
+      kirill.position.set(0, 2, -4);
+      
+      runCutscene({
+        caption: 'Из багажника выпрыгивает Кирилл!',
+        duration: 1.5,
+        cameraPos: new THREE.Vector3(2, 3, 0),
+        lookAt: new THREE.Vector3(0, 1, -3),
+        setup: () => {
+          // Анимация сальто (если есть)
+          if (kirillMixer.actions['Roll']) {
+            kirillMixer.actions['Roll'].play();
+          }
+          // Движение выпрыгивания
+          const startT = performance.now();
+          function jump() {
+            const t = (performance.now() - startT) / 1500;
+            if (t < 1) {
+              kirill.position.y = 2 + Math.sin(t * Math.PI) * 2; // Дуга
+              kirill.position.z = -4 + t * 2;
+              kirill.rotation.x = t * Math.PI * 2; // Вращение
+              requestAnimationFrame(jump);
+            } else {
+              kirill.position.y = 0;
+              kirill.rotation.x = 0;
+            }
+          }
+          jump();
+        },
+        onComplete: () => {
+          // Кирилл встает
+          kirill.position.set(0, 0, -2);
+          if (kirillMixer.actions['Walk Formal']) {
+            kirillMixer.actions['Walk Formal'].play();
+            kirillMixer.actions['Walk Formal'].timeScale = 0;
+          }
+
+          showDialog({
+            speaker: 'Кирилл',
+            text: 'Уф... Долго же я там сидел. Спасибо, что довез, Денис.',
+            onNext: () => {
+              showDialog({
+                speaker: 'Денис',
+                text: `Ты кто вообще такой? И почему ты в багажнике моей тачки?`,
+                onNext: () => {
+                  showDialog({
+                    speaker: 'Кирилл',
+                    text: 'Нет времени объяснять! За мной гонятся бомжи, они хотят наказать меня "за лонгом"!',
+                    onNext: () => {
+                      showDialog({
+                        speaker: 'Кирилл',
+                        text: 'Помоги мне убежать! Управляй мной (WASD или стрелки) и не дай им схватить!',
+                        onNext: () => {
+                          // Начинаем геймплей
+                          vnEl.classList.remove('active');
+                          state.scene = 'gameplay';
+                          startChase();
+                        }
+                      });
+                    }
+                  });
+                }
+              });
+            }
+          });
+        }
+      });
+    }
+  });
+}
+
+function startChase() {
+  state.isPlaying = true;
+  hud.classList.add('active');
+  mobileControls.classList.add('active');
+  
+  // Камера сверху для геймплея
+  camera.position.set(0, 20, 10);
+  camera.lookAt(0, 0, 0);
+  
+  // Сброс Кирилла
+  kirillX = 0;
+  kirillZ = 0;
+  kirill.position.set(0, 0, 0);
+}
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  
+  if (kirillMixer.mixer) kirillMixer.mixer.update(dt);
+  updateGame(dt);
+
+  renderer.render(scene, camera);
+}
+animate();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
