@@ -2,62 +2,108 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>3D Галерея</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Ferrari: Ночная смена</title>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#0b0d12;color:#fff;
-    font-family:"Segoe UI",system-ui,sans-serif}
-  #app{position:fixed;inset:0}
-  canvas{display:block}
-  
-  /* Панель управления */
-  #panel{position:fixed;left:12px;top:12px;z-index:10;background:rgba(10,12,18,.9);
-    border:1px solid rgba(255,213,79,.3);border-radius:12px;padding:12px 14px;
-    font-size:13px;line-height:1.5;width:280px;max-height:90vh;overflow-y:auto;
-    backdrop-filter:blur(8px)}
-  #panel h3{margin:0 0 10px;color:#ffd54f;font-size:15px;letter-spacing:.5px}
-  
-  /* Кнопки моделей */
-  .model-btn{display:block;width:100%;background:#1a2028;color:#fff;border:1px solid #2a3340;
-    border-radius:8px;padding:10px;font-size:13px;margin-bottom:8px;cursor:pointer;
-    text-align:left;transition:0.2s}
-  .model-btn:hover{border-color:#ffd54f;background:#232a36}
-  .model-btn.active{border-color:#ffd54f;background:#ffd54f22;color:#ffd54f}
-  
-  #info{color:#9fd;font-size:12px;margin-top:15px;white-space:pre-wrap;border-top:1px solid #333;padding-top:10px}
-  #err{color:#ff6b6b;white-space:pre-wrap;margin-top:8px;font-size:12px}
-  
-  #hint{position:fixed;right:12px;bottom:12px;z-index:10;color:#9aa4b2;font-size:12px;
-    background:rgba(10,12,18,.7);padding:6px 10px;border-radius:8px}
-    
-  #animBar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:10;
-    display:none;gap:8px;align-items:center;background:rgba(10,12,18,.85);
-    border:1px solid rgba(255,213,79,.3);border-radius:12px;padding:8px 12px}
-  #animBar.show{display:flex}
-  #animBar select{background:#1a2028;color:#fff;border:1px solid #2a3340;border-radius:8px;
-    padding:6px 10px;font-size:13px}
-  #animBar button{background:#ffd54f;color:#111;border:0;border-radius:8px;padding:6px 12px;
-    font-weight:700;cursor:pointer}
+  :root{--gold:#ffd54f;--bg:#0b0d12;--panel:rgba(10,12,18,.85)}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:#fff;
+    font-family:"Segoe UI",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  #game{position:fixed;inset:0}
+  #three{position:absolute;inset:0;z-index:1}
+  #three canvas{display:block;width:100%;height:100%}
+  #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
+    background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8) 100%)}
+
+  /* Экран загрузки */
+  #loader{position:absolute;inset:0;z-index:100;background:#05070c;display:flex;
+    flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
+  #loader.hide{opacity:0;pointer-events:none}
+  #loader h2{color:var(--gold);letter-spacing:2px;margin:0}
+  #progressWrap{width:min(80vw,400px);height:6px;background:#222;border-radius:3px;overflow:hidden}
+  #progressBar{height:100%;width:0%;background:var(--gold);transition:width .2s}
+  #loadStatus{font-size:14px;color:#9aa4b2;min-height:1.2em}
+
+  /* Стартовый экран */
+  #start{position:absolute;inset:0;z-index:50;display:none;flex-direction:column;
+    align-items:center;justify-content:center;gap:20px;background:radial-gradient(circle at 50% 40%,#1a1f2e,#05070c)}
+  #start.active{display:flex}
+  #start h1{margin:0;font-size:clamp(28px,6vw,52px);color:var(--gold);letter-spacing:3px;text-align:center;text-shadow:0 4px 20px rgba(0,0,0,.8)}
+  #start p{margin:0;color:#9aa4b2;text-align:center;max-width:min(90vw,520px);line-height:1.6}
+  #startBtn{background:var(--gold);color:#111;border:0;padding:16px 48px;border-radius:12px;
+    font-size:18px;font-weight:700;cursor:pointer;transition:.15s transform;box-shadow:0 4px 20px rgba(255,213,79,.3)}
+  #startBtn:hover{transform:scale(1.05)}
+
+  /* Визуальная новелла */
+  #vn{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;justify-content:flex-end;
+      padding:0 0 max(16px,env(safe-area-inset-bottom));cursor:pointer}
+  #vn.active{display:flex}
+  #portrait{position:absolute;left:0;bottom:0;width:min(38vw,420px);height:auto;z-index:2;
+    pointer-events:none;filter:drop-shadow(0 0 24px rgba(0,0,0,.8));display:none}
+  #dialog{position:relative;z-index:3;margin:0 auto;width:min(92vw,980px);
+    background:var(--panel);border:1px solid rgba(255,213,79,.35);border-radius:14px;
+    padding:16px 20px 18px;backdrop-filter:blur(8px);box-shadow:0 10px 40px rgba(0,0,0,.6)}
+  #speaker{color:var(--gold);font-weight:700;letter-spacing:.5px;margin-bottom:6px;font-size:15px}
+  #text{font-size:clamp(15px,2.2vw,19px);line-height:1.55;min-height:3.2em}
+  #hint{margin-top:10px;color:#9aa4b2;font-size:12px;text-align:right;opacity:0;transition:opacity .3s}
+
+  #choices{position:relative;z-index:3;display:flex;flex-direction:column;gap:10px;
+    margin:12px auto 0;width:min(92vw,980px);cursor:default}
+  .choice{background:rgba(20,24,34,.9);border:1px solid rgba(255,213,79,.3);color:#fff;
+    padding:14px 18px;border-radius:10px;font-size:15px;cursor:pointer;text-align:left;
+    transition:.15s}
+  .choice:hover,.choice:active{border-color:var(--gold);background:rgba(35,40,55,.95);transform:translateY(-1px)}
+
+  /* Катсцена */
+  #cine{position:absolute;inset:0;z-index:3;display:none;pointer-events:none}
+  #cine.active{display:block}
+  #cine .bar{position:absolute;left:0;right:0;height:10vh;background:#000;transition:height .8s ease}
+  #cine .bar.top{top:0}
+  #cine .bar.bottom{bottom:0}
+  #cine.show .bar{height:0}
+  #cine .caption{position:absolute;left:0;right:0;bottom:12vh;text-align:center;
+    font-size:clamp(18px,3vw,28px);letter-spacing:1px;color:#fff;opacity:0;transition:opacity .8s;
+    text-shadow:0 2px 12px #000, 0 0 30px #000}
+  #cine .caption.show{opacity:1}
 </style>
 </head>
 <body>
-<div id="app"></div>
+<div id="game">
+  <div id="three"></div>
+  <div id="vignette"></div>
 
-<div id="panel">
-  <h3>Выберите модель</h3>
-  <div id="modelList"></div>
-  <button id="resetCamBtn" style="width:100%; background:#333; color:#fff; border:1px solid #555; border-radius:8px; padding:8px; margin-top:10px; cursor:pointer;">Сбросить камеру</button>
-  <div id="info">Загрузка...</div>
-  <div id="err"></div>
+  <!-- Экран загрузки -->
+  <div id="loader">
+    <h2>ЗАГРУЗКА</h2>
+    <div id="progressWrap"><div id="progressBar"></div></div>
+    <div id="loadStatus">Инициализация...</div>
+  </div>
+
+  <!-- Стартовый экран -->
+  <div id="start">
+    <h1>FERRARI: НОЧНАЯ СМЕНА</h1>
+    <p>Короткая визуальная новелла с 3D-катсценами.<br>Управление: клик / тап — далее, 1-3 — выбор.</p>
+    <button id="startBtn">Начать</button>
+  </div>
+
+  <!-- Катсцена -->
+  <div id="cine">
+    <div class="bar top"></div>
+    <div class="bar bottom"></div>
+    <div class="caption" id="cineCaption"></div>
+  </div>
+
+  <!-- Визуальная новелла -->
+  <div id="vn">
+    <img id="portrait" alt="">
+    <div id="dialog">
+      <div id="speaker"></div>
+      <div id="text"></div>
+      <div id="hint">▼</div>
+    </div>
+    <div id="choices"></div>
+  </div>
 </div>
-
-<div id="animBar">
-  <select id="animSelect"></select>
-  <button id="playBtn">▶</button>
-  <button id="pauseBtn">⏸</button>
-</div>
-
-<div id="hint">ЛКМ — вращать · колесо — зум · ПКМ — панорама</div>
 
 <script type="importmap">
 {
@@ -72,221 +118,222 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-// ==========================================
-// НАСТРОЙКИ: ВПИШИТЕ ИМЕНА ВАШИХ ФАЙЛОВ ЗДЕСЬ
-// ==========================================
-const models = [
-  { name: "Денис", file: "denis.glb" },       // Замените на реальное имя файла
-  { name: "Ferrari", file: "ferrari.glb" },   // Замените на реальное имя файла
-  // { name: "Модель 3", file: "model3.glb" },
-];
+/* ==========================================
+   НАСТРОЙКИ
+   ========================================== */
+const ASSETS = {
+  ferrari: 'ferrari.glb',
+  denis: 'denis.glb'
+};
 
-// --- Сцена ---
-const app = document.getElementById('app');
-const infoEl = document.getElementById('info');
-const errEl = document.getElementById('err');
-const animBar = document.getElementById('animBar');
-const animSelect = document.getElementById('animSelect');
-const playBtn = document.getElementById('playBtn');
-const pauseBtn = document.getElementById('pauseBtn');
-const resetCamBtn = document.getElementById('resetCamBtn');
-
+/* ==========================================
+   1. СЦЕНА
+   ========================================== */
+const container = document.getElementById('three');
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1f2e);
-scene.fog = new THREE.FogExp2(0x1a1f2e, 0.015);
+scene.background = new THREE.Color(0x05070c);
+scene.fog = new THREE.FogExp2(0x05070c, 0.02);
 
-const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.01, 10000);
-camera.position.set(4, 2, 6);
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 2000);
+camera.position.set(8, 4, 12);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-app.appendChild(renderer.domElement);
+renderer.toneMappingExposure = 1.1;
+container.appendChild(renderer.domElement);
 
-// Окружение
+// Окружение (для металла Дениса и Ferrari)
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.target.set(0, 1, 0);
-controls.maxPolarAngle = Math.PI / 2 + 0.1;
-
 // Свет
-scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 1.0));
-const key = new THREE.DirectionalLight(0xffffff, 2.0);
-key.position.set(5, 8, 5);
-key.castShadow = true;
-scene.add(key);
+scene.add(new THREE.HemisphereLight(0x8899ff, 0x111122, 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+sun.position.set(20, 30, 15);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
+sun.shadow.camera.top = 40;   sun.shadow.camera.bottom = -40;
+scene.add(sun);
 
+const rim = new THREE.PointLight(0xff8844, 100, 100, 2);
+rim.position.set(-12, 6, -8);
+scene.add(rim);
+
+// Земля
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(200, 200),
-  new THREE.MeshStandardMaterial({ color: 0x222833, roughness: 0.9 })
+  new THREE.PlaneGeometry(600, 600),
+  new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.95, metalness: 0.05 })
 );
 ground.rotation.x = -Math.PI/2;
 ground.receiveShadow = true;
 scene.add(ground);
-const grid = new THREE.GridHelper(200, 100, 0x3a4555, 0x2a3545);
+
+const grid = new THREE.GridHelper(600, 120, 0x1f2630, 0x1a2028);
+grid.material.transparent = true;
 grid.material.opacity = 0.6;
 scene.add(grid);
 
-// --- Загрузчики ---
+/* ==========================================
+   2. ЗАГРУЗКА РЕСУРСОВ
+   ========================================== */
+const loader = new GLTFLoader();
 const draco = new DRACOLoader();
 draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-const gltfLoader = new GLTFLoader();
-gltfLoader.setDRACOLoader(draco);
+loader.setDRACOLoader(draco);
 
-let current = null;
-let mixer = null;
-let actions = [];
-let clips = [];
-let modelBox = null;
+const assets = {}; // сюда сложим загруженные модели
 
-function resetCamera() {
-  if (!current || !modelBox) return;
-  const size = modelBox.getSize(new THREE.Vector3());
-  const height = size.y || 1;
-  const dist = Math.max(height * 2.5, 2); // Минимальная дистанция 2м
-  camera.position.set(dist * 0.7, height * 0.8, dist);
-  controls.target.set(0, height * 0.5, 0);
-  controls.update();
-}
-resetCamBtn.addEventListener('click', resetCamera);
-
-// --- Создание списка кнопок ---
-const modelList = document.getElementById('modelList');
-models.forEach((model, index) => {
-  const btn = document.createElement('button');
-  btn.className = 'model-btn';
-  btn.textContent = model.name;
-  btn.onclick = () => {
-    // Снимаем выделение со всех
-    document.querySelectorAll('.model-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    loadModel(model.file, model.name);
-  };
-  modelList.appendChild(btn);
-});
-
-// --- Загрузка модели ---
-function loadModel(filename, displayName) {
-  errEl.textContent = '';
-  infoEl.textContent = 'Загрузка: ' + displayName + '...';
-  animBar.classList.remove('show');
-  animSelect.innerHTML = '';
-
-  // Очистка предыдущей
-  if (current) { scene.remove(current); current = null; modelBox = null; }
-  if (mixer) { mixer.stopAllAction(); mixer = null; }
-  actions = []; clips = [];
-
-  // Формируем URL относительно текущей страницы
-  const url = './' + filename;
-
-  gltfLoader.load(url, (gltf) => {
-    current = gltf.scene;
-    scene.add(current);
-
-    // --- Умное центрирование (только по видимым мешам) ---
-    current.position.set(0, 0, 0);
-    const box = new THREE.Box3();
-    let hasMesh = false;
-    
-    current.traverse(o => {
-      if (o.isMesh && o.geometry) {
-        o.geometry.computeBoundingBox();
-        const meshBox = o.geometry.boundingBox.clone();
-        meshBox.applyMatrix4(o.matrixWorld);
-        box.union(meshBox);
-        hasMesh = true;
-      }
-    });
-
-    if (hasMesh) {
-      const center = box.getCenter(new THREE.Vector3());
-      current.position.x = -center.x;
-      current.position.z = -center.z;
-      current.position.y = -box.min.y;
-    }
-
-    current.updateMatrixWorld(true);
-    modelBox = new THREE.Box3().setFromObject(current);
-    resetCamera();
-
-    // --- Тени и материалы ---
-    current.traverse(o => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-        if (o.material) {
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          mats.forEach(m => {
-            if (!m) return;
-            if (m.metalness !== undefined && m.metalness > 0.8 && !m.map) m.metalness = 0.3;
-            if (m.color && m.color.getHex() === 0x000000) m.color.setHex(0x888888);
-            if (/glass/i.test(m.name || '')) {
-              m.transparent = true; m.opacity = 0.35; m.depthWrite = false;
-            }
-          });
-        }
-      }
-    });
-
-    // --- Анимации ---
-    clips = gltf.animations || [];
-    const size = modelBox.getSize(new THREE.Vector3());
-    infoEl.textContent = 
-      'Модель: ' + displayName + '\n' +
-      'Размер: ' + (size.x.toFixed(2) + ' × ' + size.y.toFixed(2) + ' × ' + size.z.toFixed(2)) + ' м\n' +
-      'Анимаций: ' + clips.length;
-
-    if (clips.length) {
-      mixer = new THREE.AnimationMixer(current);
-      actions = clips.map(clip => mixer.clipAction(clip));
-      clips.forEach((clip, i) => {
-        const opt = document.createElement('option');
-        opt.value = i;
-        opt.textContent = (i+1) + '. ' + clip.name;
-        animSelect.appendChild(opt);
-      });
-      animBar.classList.add('show');
-      playAction(0);
-    }
-
-  }, (xhr) => {
-    if (xhr.total) infoEl.textContent = 'Загрузка: ' + Math.round(xhr.loaded / xhr.total * 100) + '%';
-  }, (err) => {
-    console.error(err);
-    errEl.textContent = 'Ошибка загрузки: ' + filename + '\nПроверьте, что файл лежит в корне репозитория.';
-    infoEl.textContent = '';
+function loadAsset(name, url) {
+  return new Promise((resolve, reject) => {
+    loader.load(url, (gltf) => {
+      assets[name] = gltf;
+      resolve();
+    }, undefined, reject);
   });
 }
 
-function playAction(index) {
-  if (!mixer || !actions.length) return;
-  actions.forEach(a => a.stop());
-  const action = actions[index];
-  if (!action) return;
-  action.reset().play();
-  animSelect.value = String(index);
+async function preload() {
+  const bar = document.getElementById('progressBar');
+  const status = document.getElementById('loadStatus');
+  const total = Object.keys(ASSETS).length;
+  let loaded = 0;
+
+  const update = (msg) => {
+    loaded++;
+    bar.style.width = Math.round(loaded / total * 100) + '%';
+    status.textContent = msg + ' (' + loaded + '/' + total + ')';
+  };
+
+  for (const [name, url] of Object.entries(ASSETS)) {
+    status.textContent = 'Загрузка: ' + name + '...';
+    try {
+      await loadAsset(name, url);
+      update('Загружено: ' + name);
+    } catch (e) {
+      console.warn('Не удалось загрузить', url, e);
+      status.textContent = 'Ошибка загрузки ' + name + ', продолжаем...';
+      loaded++;
+      bar.style.width = Math.round(loaded / total * 100) + '%';
+    }
+  }
 }
 
-playBtn.onclick = () => { if (!actions.length) return; playAction(parseInt(animSelect.value, 10) || 0); };
-pauseBtn.onclick = () => { if (mixer) mixer.timeScale = mixer.timeScale === 0 ? 1 : 0; };
-animSelect.onchange = () => { playAction(parseInt(animSelect.value, 10) || 0); };
+preload().then(() => {
+  document.getElementById('loader').classList.add('hide');
+  document.getElementById('start').classList.add('active');
+  prepareScene();
+});
 
-// --- Рендер ---
+/* ==========================================
+   3. ПОДГОТОВКА МОДЕЛЕЙ
+   ========================================== */
+let car = null;
+let denis = null;
+const denisMixer = { mixer: null, actions: [], clips: [] };
+
+function prepareScene() {
+  // --- Ferrari ---
+  if (assets.ferrari) {
+    car = assets.ferrari.scene;
+    placeOnGround(car);
+    car.visible = false; // покажем в катсцене
+    scene.add(car);
+  }
+
+  // --- Денис ---
+  if (assets.denis) {
+    denis = assets.denis.scene;
+    placeOnGround(denis);
+    denis.visible = false;
+    scene.add(denis);
+
+    // Анимации Дениса
+    if (assets.denis.animations && assets.denis.animations.length) {
+      denisMixer.mixer = new THREE.AnimationMixer(denis);
+      denisMixer.clips = assets.denis.animations;
+      denisMixer.actions = denisMixer.clips.map(clip => {
+        const action = denisMixer.mixer.clipAction(clip);
+        return action;
+      });
+    }
+  }
+}
+
+// Умное центрирование + на землю
+function placeOnGround(model) {
+  model.position.set(0, 0, 0);
+  model.updateMatrixWorld(true);
+
+  const box = new THREE.Box3();
+  let hasMesh = false;
+  model.traverse(o => {
+    if (o.isMesh && o.geometry) {
+      o.geometry.computeBoundingBox();
+      const meshBox = o.geometry.boundingBox.clone();
+      meshBox.applyMatrix4(o.matrixWorld);
+      box.union(meshBox);
+      hasMesh = true;
+    }
+  });
+
+  if (hasMesh) {
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    model.position.x = -center.x;
+    model.position.z = -center.z;
+    model.position.y = -box.min.y;
+    
+    // Нормализация размера: машина ~4.5м, человек ~1.8м
+    const maxDim = Math.max(size.x, size.y, size.z);
+    let targetSize = 4.5;
+    if (/denis/i.test(model.name) || model === denis) targetSize = 1.8;
+    
+    if (maxDim > 0.01) {
+      const scale = targetSize / maxDim;
+      // Не применяем масштаб напрямую, если он уже правильный
+      if (scale < 0.5 || scale > 2) {
+        model.scale.setScalar(scale);
+      }
+    }
+  }
+
+  // Тени и материалы
+  model.traverse(o => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+      if (o.material) {
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(m => {
+          if (!m) return;
+          if (m.metalness !== undefined && m.metalness > 0.8 && !m.map) m.metalness = 0.3;
+          if (m.color && m.color.getHex() === 0x000000) m.color.setHex(0x888888);
+          if (/glass/i.test(m.name || '')) {
+            m.transparent = true; m.opacity = 0.35; m.depthWrite = false;
+          }
+        });
+      }
+    }
+  });
+
+  model.updateMatrixWorld(true);
+}
+
+/* ==========================================
+   4. РЕНДЕР-ЦИКЛ
+   ========================================== */
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (mixer) mixer.update(dt);
-  controls.update();
+  if (denisMixer.mixer) denisMixer.mixer.update(dt);
   renderer.render(scene, camera);
 }
 animate();
@@ -296,6 +343,335 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+
+/* ==========================================
+   5. УТИЛИТЫ АНИМАЦИИ КАМЕРЫ
+   ========================================== */
+let cameraAnim = null;
+
+function tweenCamera(toPos, toLook, duration = 2.5, onComplete) {
+  const fromPos = camera.position.clone();
+  const fromLook = new THREE.Vector3(0, 1, 0);
+  if (cameraAnim) cameraAnim.cancel();
+
+  const start = performance.now();
+  const durMs = duration * 1000;
+
+  cameraAnim = { cancel: () => { cameraAnim = null; } };
+
+  function tick() {
+    if (!cameraAnim) return;
+    const t = Math.min(1, (performance.now() - start) / durMs);
+    const k = t * t * (3 - 2 * t);
+    camera.position.lerpVectors(fromPos, toPos, k);
+    const look = new THREE.Vector3().lerpVectors(fromLook, toLook, k);
+    camera.lookAt(look);
+    if (t < 1) requestAnimationFrame(tick);
+    else { cameraAnim = null; if (onComplete) onComplete(); }
+  }
+  tick();
+}
+
+function cinematicRail(points, lookAt, duration, onComplete) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const start = performance.now();
+  const durMs = duration * 1000;
+  const fromLook = camera.position.clone();
+
+  function tick() {
+    const t = Math.min(1, (performance.now() - start) / durMs);
+    const k = t * t * (3 - 2 * t);
+    const p = curve.getPoint(k);
+    camera.position.copy(p);
+    camera.lookAt(lookAt);
+    if (t < 1) requestAnimationFrame(tick);
+    else if (onComplete) onComplete();
+  }
+  tick();
+}
+
+/* ==========================================
+   6. ДВИЖОК НОВЕЛЛЫ
+   ========================================== */
+const vnEl = document.getElementById('vn');
+const speakerEl = document.getElementById('speaker');
+const textEl = document.getElementById('text');
+const portraitEl = document.getElementById('portrait');
+const choicesEl = document.getElementById('choices');
+const hintEl = document.getElementById('hint');
+
+const state = {
+  scene: 'idle',
+  typing: false,
+  fullText: '',
+  typeTimer: null,
+  onAdvance: null
+};
+
+function typeText(text, speed = 25) {
+  state.typing = true;
+  state.fullText = text;
+  textEl.textContent = '';
+  hintEl.style.opacity = '0';
+  let i = 0;
+  clearInterval(state.typeTimer);
+  state.typeTimer = setInterval(() => {
+    textEl.textContent = text.slice(0, ++i);
+    if (i >= text.length) {
+      clearInterval(state.typeTimer);
+      state.typing = false;
+      hintEl.style.opacity = '1';
+    }
+  }, speed);
+}
+
+function finishTyping() {
+  if (state.typing) {
+    clearInterval(state.typeTimer);
+    textEl.textContent = state.fullText;
+    state.typing = false;
+    hintEl.style.opacity = '1';
+  }
+}
+
+function showDialog({ speaker, text, portrait, onNext }) {
+  state.scene = 'dialog';
+  vnEl.classList.add('active');
+  speakerEl.textContent = speaker || '';
+  if (portrait) { portraitEl.src = portrait; portraitEl.style.display = 'block'; }
+  else portraitEl.style.display = 'none';
+  choicesEl.innerHTML = '';
+  typeText(text);
+  state.onAdvance = () => {
+    if (state.typing) { finishTyping(); return; }
+    if (onNext) onNext();
+  };
+}
+
+function showChoices(options) {
+  state.scene = 'choice';
+  vnEl.classList.add('active');
+  hintEl.style.opacity = '0';
+  choicesEl.innerHTML = '';
+  options.forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'choice';
+    btn.textContent = (idx + 1) + '. ' + opt.text;
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      choicesEl.innerHTML = '';
+      opt.onSelect();
+    };
+    choicesEl.appendChild(btn);
+  });
+}
+
+vnEl.addEventListener('click', () => {
+  if (state.scene === 'dialog' && state.onAdvance) state.onAdvance();
+});
+
+addEventListener('keydown', (e) => {
+  if (state.scene === 'dialog' && (e.code === 'Space' || e.code === 'Enter')) {
+    e.preventDefault();
+    state.onAdvance && state.onAdvance();
+  }
+  if (state.scene === 'choice') {
+    const n = parseInt(e.key, 10);
+    if (n >= 1 && n <= choicesEl.children.length) choicesEl.children[n-1].click();
+  }
+});
+
+/* ==========================================
+   7. КАТСЦЕНЫ
+   ========================================== */
+const cineEl = document.getElementById('cine');
+const cineCaption = document.getElementById('cineCaption');
+
+function runCutscene({ setup, rail, caption, duration, onComplete }) {
+  state.scene = 'cutscene';
+  vnEl.classList.remove('active');
+  cineEl.classList.add('active');
+  cineEl.classList.remove('show');
+  cineCaption.textContent = caption || '';
+  cineCaption.classList.remove('show');
+
+  if (setup) setup();
+  setTimeout(() => cineCaption.classList.add('show'), 300);
+
+  const finish = () => {
+    cineEl.classList.remove('active');
+    cineCaption.classList.remove('show');
+    if (onComplete) onComplete();
+  };
+
+  if (rail) cinematicRail(rail.points, rail.lookAt, duration, finish);
+  else setTimeout(finish, duration * 1000);
+}
+
+/* ==========================================
+   8. СЦЕНАРИЙ
+   ========================================== */
+function startGame() {
+  document.getElementById('start').classList.remove('active');
+  
+  // Начальная камера
+  camera.position.set(12, 6, 14);
+  camera.lookAt(0, 1, 0);
+
+  // Показываем Дениса и машину
+  if (denis) {
+    denis.visible = true;
+    denis.position.set(3, 0, 2);
+    denis.rotation.y = -0.5;
+    playDenisAnim(0); // Idle или первая попавшаяся
+  }
+  if (car) {
+    car.visible = true;
+    car.position.set(-2, 0, 0);
+  }
+
+  // --- Катсцена 1 ---
+  runCutscene({
+    caption: 'Ночь. Пустой гараж. Денис и Ferrari.',
+    duration: 6,
+    setup: () => {
+      if (denis) denis.position.set(3, 0, 2);
+      if (car) car.position.set(-2, 0, 0);
+    },
+    rail: {
+      points: [
+        new THREE.Vector3(14, 3, 10),
+        new THREE.Vector3(8, 1.6, 6),
+        new THREE.Vector3(2, 1.2, 8),
+        new THREE.Vector3(-6, 2.2, 10)
+      ],
+      lookAt: new THREE.Vector3(0, 0.9, 0)
+    },
+    onComplete: () => {
+      // Денис говорит
+      showDialog({
+        speaker: 'Денис',
+        text: 'Она стоит здесь уже три года. Кто-то должен был её забрать.',
+        onNext: () => {
+          showDialog({
+            speaker: 'Денис',
+            text: 'Сегодня — последняя гонка. Или последний шанс.',
+            onNext: () => {
+              showChoices([
+                { text: 'Сесть за руль и уехать', onSelect: () => pathDrive() },
+                { text: 'Осмотреть двигатель', onSelect: () => pathInspect() }
+              ]);
+            }
+          });
+        }
+      });
+    }
+  });
+}
+
+// --- Анимация Дениса ---
+function playDenisAnim(index) {
+  if (!denisMixer.mixer || !denisMixer.actions.length) return;
+  denisMixer.actions.forEach(a => a.stop());
+  const action = denisMixer.actions[index % denisMixer.actions.length];
+  if (action) {
+    action.reset();
+    action.setLoop(THREE.LoopRepeat);
+    action.play();
+  }
+}
+
+// --- Ветка 1 ---
+function pathDrive() {
+  // Переключаем анимацию Дениса на "Walk" (если есть), иначе оставляем
+  const walkIdx = denisMixer.clips.findIndex(c => /walk/i.test(c.name));
+  if (walkIdx >= 0) playDenisAnim(walkIdx);
+  else playDenisAnim(0);
+
+  runCutscene({
+    caption: 'Двигатель просыпается с низким рыком.',
+    duration: 5,
+    setup: () => {
+      if (denis) denis.rotation.y = 0.3;
+      camera.position.set(-10, 2, 8);
+    },
+    rail: {
+      points: [
+        new THREE.Vector3(-10, 2, 8),
+        new THREE.Vector3(-2, 1.4, 6),
+        new THREE.Vector3(6, 2, 2),
+        new THREE.Vector3(14, 3, -4)
+      ],
+      lookAt: new THREE.Vector3(0, 0.9, 0)
+    },
+    onComplete: () => {
+      showDialog({
+        speaker: 'Денис',
+        text: 'Сцепление схватывает. Город остаётся позади.',
+        onNext: () => {
+          showDialog({
+            speaker: 'Неизвестный голос',
+            text: '«Ты опоздал на десять минут. Я уже начал думать, что ты струсил».',
+            onNext: () => endGame('Ты выбрал дорогу. Гонка началась.')
+          });
+        }
+      });
+    }
+  });
+}
+
+// --- Ветка 2 ---
+function pathInspect() {
+  const idleIdx = denisMixer.clips.findIndex(c => /idle/i.test(c.name));
+  if (idleIdx >= 0) playDenisAnim(idleIdx);
+
+  runCutscene({
+    caption: 'Капот поднимается. Пахнет маслом и старым бензином.',
+    duration: 5,
+    setup: () => {
+      if (denis) denis.position.set(-1, 0, 3);
+      camera.position.set(4, 1.2, 4);
+    },
+    rail: {
+      points: [
+        new THREE.Vector3(4, 1.2, 4),
+        new THREE.Vector3(2, 1.0, 3),
+        new THREE.Vector3(0, 1.4, 3.5),
+        new THREE.Vector3(-2, 1.8, 4)
+      ],
+      lookAt: new THREE.Vector3(-1, 0.8, 2)
+    },
+    onComplete: () => {
+      showDialog({
+        speaker: 'Денис',
+        text: 'Двигатель в порядке. Но что-то не так с проводкой.',
+        onNext: () => {
+          showDialog({
+            speaker: 'Денис',
+            text: 'Кто-то уже был здесь. И оставил записку.',
+            onNext: () => endGame('Ты нашёл записку. Но это уже другая история.')
+          });
+        }
+      });
+    }
+  });
+}
+
+function endGame(text) {
+  showDialog({
+    speaker: 'Конец',
+    text: text + '\n\nСпасибо за игру. Обновите страницу, чтобы начать заново.',
+    onNext: () => {
+      vnEl.classList.remove('active');
+      document.getElementById('start').classList.add('active');
+    }
+  });
+}
+
+/* ==========================================
+   9. СТАРТ
+   ========================================== */
+document.getElementById('startBtn').addEventListener('click', startGame);
 </script>
 </body>
 </html>
