@@ -17,8 +17,7 @@
   #panel label{display:block;margin:8px 0 4px;color:#9aa4b2}
   #panel input[type=file]{color:#fff;font-size:12px}
   #panel select,#panel button{background:#1a2028;color:#fff;border:1px solid #2a3340;
-    border-radius:8px;padding:6px 10px;font-size:13px;margin-top:4px}
-  #panel button{cursor:pointer;border-color:#ffd54f55}
+    border-radius:8px;padding:6px 10px;font-size:13px;margin-top:4px;width:100%;cursor:pointer}
   #panel button:hover{border-color:#ffd54f}
   #info{color:#9fd;font-size:12px;margin-top:8px;white-space:pre-wrap}
   #bones{color:#9aa4b2;font-size:11px;margin-top:6px;max-height:180px;overflow:auto;
@@ -34,17 +33,19 @@
     padding:6px 10px;font-size:13px}
   #animBar button{background:#ffd54f;color:#111;border:0;border-radius:8px;padding:6px 12px;
     font-weight:700;cursor:pointer}
-  .btn-reset{background:#444 !important;color:#fff !important;border-color:#666 !important}
 </style>
 </head>
 <body>
 <div id="app"></div>
 
 <div id="panel">
-  <h3>Просмотрщик модели</h3>
+  <h3>Просмотрщик</h3>
   <label>Файл модели (.glb / .gltf / .fbx)</label>
   <input type="file" id="file" accept=".glb,.gltf,.fbx,model/gltf-binary,application/octet-stream">
-  <button id="resetCamBtn" class="btn-reset" style="width:100%">Сбросить камеру</button>
+  
+  <button id="resetCamBtn">Сбросить камеру</button>
+  <button id="debugMatBtn" style="margin-top:8px; border-color: #ffd54f; color: #ffd54f;">🔍 Показать текстуры</button>
+  
   <div id="info">Выберите файл…</div>
   <div id="err"></div>
   <div id="bones"></div>
@@ -52,8 +53,8 @@
 
 <div id="animBar">
   <select id="animSelect"></select>
-  <button id="playBtn">▶</button>
-  <button id="pauseBtn">⏸</button>
+  <button id="playBtn" style="width:auto">▶</button>
+  <button id="pauseBtn" style="width:auto">⏸</button>
 </div>
 
 <div id="hint">ЛКМ — вращать · колесо — зум · ПКМ — панорама</div>
@@ -84,10 +85,10 @@ const animSelect = document.getElementById('animSelect');
 const playBtn = document.getElementById('playBtn');
 const pauseBtn = document.getElementById('pauseBtn');
 const resetCamBtn = document.getElementById('resetCamBtn');
+const debugMatBtn = document.getElementById('debugMatBtn');
 
-// ---------- Сцена ----------
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1f2e); // Слегка светлее для контраста
+scene.background = new THREE.Color(0x1a1f2e);
 scene.fog = new THREE.FogExp2(0x1a1f2e, 0.015);
 
 const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.01, 10000);
@@ -98,31 +99,22 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
 app.appendChild(renderer.domElement);
 
-// Окружение для отражений (исправляет чёрный металл)
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.08;
 controls.target.set(0, 1, 0);
-controls.maxPolarAngle = Math.PI / 2 + 0.1; // Чтобы не уходить под пол
+controls.maxPolarAngle = Math.PI / 2 + 0.1;
 
-// Свет
 scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 1.0));
 const key = new THREE.DirectionalLight(0xffffff, 2.0);
 key.position.set(5, 8, 5);
 key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048);
 scene.add(key);
-const fill = new THREE.DirectionalLight(0x88aaff, 1.0);
-fill.position.set(-5, 3, -5);
-scene.add(fill);
 
-// Земля + сетка
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(200, 200),
   new THREE.MeshStandardMaterial({ color: 0x222833, roughness: 0.9 })
@@ -131,41 +123,86 @@ ground.rotation.x = -Math.PI/2;
 ground.receiveShadow = true;
 scene.add(ground);
 const grid = new THREE.GridHelper(200, 100, 0x3a4555, 0x2a3545);
-grid.material.transparent = true;
 grid.material.opacity = 0.6;
 scene.add(grid);
 
 // ---------- Загрузчики ----------
 const draco = new DRACOLoader();
-// Используем официальный CDN Google для декодера, чтобы не было 404
 draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-
 const gltfLoader = new GLTFLoader();
-gltfLoader.setDRACOLoader(draco); // <--- ИСПРАВЛЕНИЕ ОШИБКИ FERRARI
-
+gltfLoader.setDRACOLoader(draco);
 const fbxLoader = new FBXLoader();
 
-// ---------- Состояние ----------
 let current = null;
 let mixer = null;
 let actions = [];
 let clips = [];
 let modelBox = null;
 
-// ---------- Сброс камеры ----------
 function resetCamera() {
   if (!current || !modelBox) return;
   const size = modelBox.getSize(new THREE.Vector3());
   const height = size.y || 1;
   const dist = height * 2.5;
-
   camera.position.set(dist * 0.7, height * 0.8, dist);
   controls.target.set(0, height * 0.5, 0);
   controls.update();
 }
 resetCamBtn.addEventListener('click', resetCamera);
 
-// ---------- Загрузка файла ----------
+// ---------- Отладка текстур ----------
+debugMatBtn.addEventListener('click', () => {
+  if (!current) {
+    alert('Сначала загрузите модель!');
+    return;
+  }
+  let report = '--- ОТЧЕТ О МАТЕРИАЛАХ ---\n\n';
+  let count = 0;
+
+  current.traverse(o => {
+    if (o.isMesh && o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach((m, idx) => {
+        count++;
+        report += `Меш: ${o.name || 'без имени'} | Мат: ${m.name || 'без имени'}\n`;
+        
+        // Проверка текстуры
+        if (m.map) {
+          report += `  ✅ Текстура: ЕСТЬ (${m.map.image ? m.map.image.width+'x'+m.map.image.height : 'нет размера'})\n`;
+          // Принудительно делаем видимой
+          m.map.colorSpace = THREE.SRGBColorSpace;
+          m.needsUpdate = true;
+        } else {
+          report += `  ❌ Текстура: НЕТ\n`;
+        }
+
+        // Цвет
+        if (m.color) {
+          report += `  🎨 Цвет: #${m.color.getHexString()}\n`;
+          // Если цвет черный/темный, делаем его серым для отладки
+          if (m.color.getHex() === 0x000000) {
+            m.color.setHex(0x888888);
+            report += `  -> Цвет был черным, заменен на серый\n`;
+            m.needsUpdate = true;
+          }
+        }
+
+        // Металличность и шероховатость
+        if (m.metalness !== undefined) report += `  🔩 Металличность: ${m.metalness.toFixed(2)}\n`;
+        if (m.roughness !== undefined) report += `  🧱 Шероховатость: ${m.roughness.toFixed(2)}\n`;
+        
+        report += '\n';
+      });
+    }
+  });
+
+  if (count === 0) report += 'Мешей с материалами не найдено.';
+  
+  console.log(report);
+  alert('Отчет выведен в консоль (F12 -> Console). Найдено материалов: ' + count);
+});
+
+// ---------- Загрузка ----------
 document.getElementById('file').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -175,11 +212,7 @@ document.getElementById('file').addEventListener('change', (e) => {
   animBar.classList.remove('show');
   animSelect.innerHTML = '';
 
-  if (current) {
-    scene.remove(current);
-    current = null;
-    modelBox = null;
-  }
+  if (current) { scene.remove(current); current = null; modelBox = null; }
   if (mixer) { mixer.stopAllAction(); mixer = null; }
   actions = []; clips = [];
 
@@ -190,20 +223,16 @@ document.getElementById('file').addEventListener('change', (e) => {
     current = obj;
     scene.add(current);
 
-    // Центрируем и ставим на землю
     const box = new THREE.Box3().setFromObject(current);
     const center = box.getCenter(new THREE.Vector3());
-    
-    // Смещаем так, чтобы центр был в 0 по X и Z, а низ на полу
     current.position.x -= center.x;
     current.position.z -= center.z;
     current.position.y -= box.min.y;
 
-    // Пересчитываем коробку после смещения
     modelBox = new THREE.Box3().setFromObject(current);
     resetCamera();
 
-    // Тени и фикс материалов
+    // Автопроверка текстур при загрузке
     current.traverse(o => {
       if (o.isMesh) {
         o.castShadow = true;
@@ -212,19 +241,13 @@ document.getElementById('file').addEventListener('change', (e) => {
           const mats = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of mats) {
             if (m) {
-              // Фикс чёрных материалов, если нет текстур
+              // Если текстуры нет, но цвет черный - спасаем
+              if (!m.map && m.color && m.color.getHex() === 0x000000) {
+                m.color.setHex(0x888888);
+              }
+              // Понижаем металличность, если нет текстуры окружения
               if (m.metalness !== undefined && m.metalness > 0.8 && !m.map) {
-                m.metalness = 0.3; // Уменьшаем, чтобы не был чёрным
-                m.roughness = 0.7;
-              }
-              if (m.color && m.color.getHex() === 0x000000) {
-                m.color.setHex(0x888888); // Спасаем полностью чёрный цвет
-              }
-              // Прозрачное стекло
-              if (/glass/i.test(m.name || '')) {
-                m.transparent = true;
-                m.opacity = 0.35;
-                m.depthWrite = false;
+                m.metalness = 0.3;
               }
             }
           }
@@ -232,14 +255,12 @@ document.getElementById('file').addEventListener('change', (e) => {
       }
     });
 
-    // Кости
     const boneNames = [];
     current.traverse(o => { if (o.isBone) boneNames.push(o.name); });
     bonesEl.textContent = boneNames.length
       ? 'Кости (' + boneNames.length + '):\n' + boneNames.join('\n')
       : 'Костей не найдено';
 
-    // Анимации
     clips = animations || [];
     const size = modelBox.getSize(new THREE.Vector3());
     infoEl.textContent =
@@ -251,12 +272,7 @@ document.getElementById('file').addEventListener('change', (e) => {
 
     if (clips.length) {
       mixer = new THREE.AnimationMixer(current);
-      actions = clips.map((clip) => {
-        const action = mixer.clipAction(clip);
-        action.clampWhenFinished = false;
-        action.loop = THREE.LoopRepeat;
-        return action;
-      });
+      actions = clips.map((clip) => mixer.clipAction(clip));
       clips.forEach((clip, i) => {
         const opt = document.createElement('option');
         opt.value = i;
@@ -264,9 +280,9 @@ document.getElementById('file').addEventListener('change', (e) => {
         animSelect.appendChild(opt);
       });
       animBar.classList.add('show');
-      playAction(0); // Автоматически включаем первую анимацию
+      playAction(0);
     } else {
-      infoEl.textContent += '\n\n⚠ Анимаций нет (модель статична).';
+      infoEl.textContent += '\n\n⚠ Анимаций нет.';
     }
   };
 
@@ -277,51 +293,28 @@ document.getElementById('file').addEventListener('change', (e) => {
   };
 
   if (ext === 'glb' || ext === 'gltf') {
-    gltfLoader.load(url, (gltf) => {
-      onLoad(gltf.scene, gltf.animations);
-      URL.revokeObjectURL(url);
-    }, undefined, (e) => { onError(e); URL.revokeObjectURL(url); });
+    gltfLoader.load(url, (gltf) => { onLoad(gltf.scene, gltf.animations); URL.revokeObjectURL(url); }, undefined, (e) => { onError(e); URL.revokeObjectURL(url); });
   } else if (ext === 'fbx') {
-    fbxLoader.load(url, (obj) => {
-      onLoad(obj, obj.animations || []);
-      URL.revokeObjectURL(url);
-    }, undefined, (e) => { onError(e); URL.revokeObjectURL(url); });
+    fbxLoader.load(url, (obj) => { onLoad(obj, obj.animations || []); URL.revokeObjectURL(url); }, undefined, (e) => { onError(e); URL.revokeObjectURL(url); });
   } else {
     errEl.textContent = 'Поддерживаются .glb, .gltf, .fbx';
   }
 });
 
-function countMeshes(root) {
-  let n = 0;
-  root.traverse(o => { if (o.isMesh) n++; });
-  return n;
-}
-
-// ---------- Управление анимациями ----------
+function countMeshes(root) { let n = 0; root.traverse(o => { if (o.isMesh) n++; }); return n; }
 function playAction(index) {
   if (!mixer || !actions.length) return;
   actions.forEach(a => a.stop());
   const action = actions[index];
   if (!action) return;
-  action.reset();
-  action.play();
+  action.reset().play();
   animSelect.value = String(index);
 }
 
-playBtn.onclick = () => {
-  if (!actions.length) return;
-  const idx = parseInt(animSelect.value, 10) || 0;
-  playAction(idx);
-};
-pauseBtn.onclick = () => {
-  if (!mixer) return;
-  mixer.timeScale = mixer.timeScale === 0 ? 1 : 0;
-};
-animSelect.onchange = () => {
-  playAction(parseInt(animSelect.value, 10) || 0);
-};
+playBtn.onclick = () => { if (!actions.length) return; playAction(parseInt(animSelect.value, 10) || 0); };
+pauseBtn.onclick = () => { if (mixer) mixer.timeScale = mixer.timeScale === 0 ? 1 : 0; };
+animSelect.onchange = () => { playAction(parseInt(animSelect.value, 10) || 0); };
 
-// ---------- Рендер-цикл ----------
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
