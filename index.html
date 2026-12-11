@@ -17,9 +17,10 @@
 
   #debug{position:absolute;right:10px;top:10px;z-index:99;background:rgba(0,0,0,0.85);
     color:#0f0;font-family:monospace;font-size:12px;padding:10px;border-radius:6px;
-    pointer-events:auto;display:none;line-height:1.6;width:240px}
+    pointer-events:auto;display:none;line-height:1.6;width:260px}
   #debug input[type=range]{width:100%; margin:4px 0}
   #debug label{color:#fff; display:block; margin-top:8px; font-size:11px}
+  #debug select{width:100%; margin-top:4px; background:#222; color:#fff; border:1px solid #555; padding:4px;}
 
   #loader{position:absolute;inset:0;z-index:100;background:#05070c;display:flex;
     flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
@@ -75,11 +76,17 @@
   <div id="vignette"></div>
   
   <div id="debug">
-    <label>Размер Дениса (Масштаб): <span id="valScale">1.0</span></label>
-    <input type="range" id="scaleSlider" min="0.01" max="1.0" step="0.01" value="0.15">
+    <label>Размер Дениса: <span id="valScale">0.6</span></label>
+    <input type="range" id="scaleSlider" min="0.1" max="2.0" step="0.05" value="0.6">
     
-    <label>Высота над полом (Y): <span id="valY">0.0</span></label>
-    <input type="range" id="ySlider" min="-2.0" max="2.0" step="0.1" value="0.0">
+    <label>Высота (Y): <span id="valY">0.0</span></label>
+    <input type="range" id="ySlider" min="-1.0" max="2.0" step="0.05" value="0.0">
+    
+    <label>Анимация (Idle/Стоять):</label>
+    <select id="idleSelect"></select>
+
+    <label>Анимация (Walk/Идти):</label>
+    <select id="walkSelect"></select>
     
     <div style="margin-top:8px; font-size:11px; color:#aaa;">
       Ferrari: 4.5м<br>Денис: <span id="denisSizeText">?</span>м
@@ -130,11 +137,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-// ДОБАВЛЕН ?v=1, ЧТОБЫ СБРОСИТЬ КЭШ БРАУЗЕРА
-const ASSETS = { 
-  ferrari: 'ferrari.glb?v=1', 
-  denis: 'denis.glb?v=1' 
-};
+const ASSETS = { ferrari: 'ferrari.glb?v=2', denis: 'denis.glb?v=2' };
 
 const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null };
 
@@ -150,6 +153,8 @@ const valScale = document.getElementById('valScale');
 const valY = document.getElementById('valY');
 const denisSizeText = document.getElementById('denisSizeText');
 const loadStatusEl = document.getElementById('loadStatus');
+const idleSelect = document.getElementById('idleSelect');
+const walkSelect = document.getElementById('walkSelect');
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05070c);
@@ -201,48 +206,29 @@ const assets = {};
 
 function loadAsset(name, url) {
   return new Promise((resolve, reject) => {
-    loadStatusEl.textContent = 'Скачивание: ' + name + '...';
     loader.load(url, (gltf) => {
       assets[name] = gltf;
       resolve();
     }, (xhr) => {
-      if (xhr.total) {
-        loadStatusEl.textContent = `Загрузка ${name}: ${Math.round(xhr.loaded / xhr.total * 100)}%`;
-      } else {
-        loadStatusEl.textContent = `Загрузка ${name}: ${(xhr.loaded / 1024 / 1024).toFixed(1)} МБ`;
-      }
-    }, (err) => {
-      console.error("Ошибка", name, err);
-      reject(err);
-    });
+      if (xhr.total) loadStatusEl.textContent = `Загрузка ${name}: ${Math.round(xhr.loaded / xhr.total * 100)}%`;
+    }, reject);
   });
 }
 
 async function preload() {
   const bar = document.getElementById('progressBar');
-  const total = 2;
-  let loaded = 0;
-
   try {
-    // Грузим по очереди с паузой для мобилок
     await loadAsset('ferrari', ASSETS.ferrari);
-    loaded++; bar.style.width = '50%';
-    await new Promise(r => setTimeout(r, 500)); // Пауза
-
+    bar.style.width = '50%';
+    await new Promise(r => setTimeout(r, 300));
     await loadAsset('denis', ASSETS.denis);
-    loaded++; bar.style.width = '100%';
+    bar.style.width = '100%';
     
     document.getElementById('loader').classList.add('hide');
     document.getElementById('start').classList.add('active');
     prepareScene();
   } catch (e) {
-    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>${e.message || ''}</span>`;
-    // Через 3 секунды всё равно запускаем, чтобы не висло
-    setTimeout(() => {
-      document.getElementById('loader').classList.add('hide');
-      document.getElementById('start').classList.add('active');
-      prepareScene();
-    }, 3000);
+    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка: ${e.message || ''}</span>`;
   }
 }
 
@@ -284,41 +270,51 @@ function prepareScene() {
     const result = createFixedModel(assets.denis.scene, 1.8, false);
     denis = result.wrapper;
     denis.visible = false;
+    // Принудительно поднимаем на 0.1, чтобы не проваливался
+    denis.position.y = 0.0; 
     scene.add(denis);
 
     if (assets.denis.animations && assets.denis.animations.length) {
       denisMixer.mixer = new THREE.AnimationMixer(assets.denis.scene);
       denisMixer.clips = assets.denis.animations;
       denisMixer.actions = denisMixer.clips.map(clip => denisMixer.mixer.clipAction(clip));
+
+      // Заполняем списки анимаций
+      denisMixer.clips.forEach((clip, i) => {
+        const opt1 = document.createElement('option');
+        opt1.value = i; opt1.textContent = clip.name;
+        idleSelect.appendChild(opt1);
+
+        const opt2 = document.createElement('option');
+        opt2.value = i; opt2.textContent = clip.name;
+        walkSelect.appendChild(opt2);
+      });
+
+      // Пытаемся угадать Idle и Walk по названию
+      const idleIdx = denisMixer.clips.findIndex(c => /idle|stand/i.test(c.name));
+      const walkIdx = denisMixer.clips.findIndex(c => /walk|run/i.test(c.name));
+      
+      if (idleIdx >= 0) idleSelect.value = idleIdx;
+      if (walkIdx >= 0) walkSelect.value = walkIdx;
     }
   }
 }
 
-// Слушатели ползунков
-scaleSlider.addEventListener('input', (e) => {
-  if (!denis) return;
-  const val = parseFloat(e.target.value);
-  denis.scale.setScalar(val);
-  valScale.textContent = val.toFixed(2);
-  
-  denis.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(denis);
-  const h = box.getSize(new THREE.Vector3()).y;
-  denisSizeText.textContent = h.toFixed(2);
-  denisSizeText.style.color = (h > 2.5 || h < 1.2) ? '#f66' : '#0f0';
-});
-
-ySlider.addEventListener('input', (e) => {
-  if (!denis) return;
-  denis.position.y = parseFloat(e.target.value);
-  valY.textContent = denis.position.y.toFixed(2);
-});
-
+// --- ПРИВЯЗКА К ЗЕМЛЕ ---
+// В игровом цикле мы принудительно удерживаем Y на уровне пола (0), чтобы Денис не летал
 const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  
   if (denisMixer.mixer) denisMixer.mixer.update(dt);
+  
+  if (denis) {
+    // Коллизия: не даем уйти ниже нуля (если только вы не задали смещение ползунком)
+    const minY = parseFloat(ySlider.value);
+    if (denis.position.y < minY) denis.position.y = minY;
+  }
+
   renderer.render(scene, camera);
 }
 animate();
@@ -327,6 +323,24 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+});
+
+// Слушатели UI
+scaleSlider.addEventListener('input', (e) => {
+  if (!denis) return;
+  const val = parseFloat(e.target.value);
+  denis.scale.setScalar(val);
+  valScale.textContent = val.toFixed(2);
+  
+  denis.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(denis);
+  denisSizeText.textContent = box.getSize(new THREE.Vector3()).y.toFixed(2);
+});
+
+ySlider.addEventListener('input', (e) => {
+  if (!denis) return;
+  denis.position.y = parseFloat(e.target.value);
+  valY.textContent = denis.position.y.toFixed(2);
 });
 
 function moveCamera(toPos, toLook, duration, onComplete) {
@@ -346,33 +360,30 @@ function moveCamera(toPos, toLook, duration, onComplete) {
   tick();
 }
 
+// --- ЛОГИКА НОВЕЛЛЫ ---
 const vnEl = document.getElementById('vn');
 const speakerEl = document.getElementById('speaker');
 const textEl = document.getElementById('text');
-const portraitEl = document.getElementById('portrait');
 const choicesEl = document.getElementById('choices');
-const hintEl = document.getElementById('hint');
 
 function typeText(text, speed = 25) {
-  state.typing = true; state.fullText = text; textEl.textContent = ''; hintEl.style.opacity = '0';
+  state.typing = true; state.fullText = text; textEl.textContent = '';
   let i = 0; clearInterval(state.typeTimer);
   state.typeTimer = setInterval(() => {
     textEl.textContent = text.slice(0, ++i);
-    if (i >= text.length) { clearInterval(state.typeTimer); state.typing = false; hintEl.style.opacity = '1'; }
+    if (i >= text.length) { clearInterval(state.typeTimer); state.typing = false; document.getElementById('hint').style.opacity = '1'; }
   }, speed);
 }
 
 function finishTyping() {
   if (state.typing) {
     clearInterval(state.typeTimer); textEl.textContent = state.fullText;
-    state.typing = false; hintEl.style.opacity = '1';
+    state.typing = false; document.getElementById('hint').style.opacity = '1';
   }
 }
 
-function showDialog({ speaker, text, portrait, onNext }) {
+function showDialog({ speaker, text, onNext }) {
   state.scene = 'dialog'; vnEl.classList.add('active'); speakerEl.textContent = speaker || '';
-  if (portrait) { portraitEl.src = portrait; portraitEl.style.display = 'block'; }
-  else portraitEl.style.display = 'none';
   choicesEl.innerHTML = ''; typeText(text);
   state.onAdvance = () => {
     if (state.typing) { finishTyping(); return; }
@@ -381,7 +392,7 @@ function showDialog({ speaker, text, portrait, onNext }) {
 }
 
 function showChoices(options) {
-  state.scene = 'choice'; vnEl.classList.add('active'); hintEl.style.opacity = '0'; choicesEl.innerHTML = '';
+  state.scene = 'choice'; vnEl.classList.add('active'); document.getElementById('hint').style.opacity = '0'; choicesEl.innerHTML = '';
   options.forEach((opt, idx) => {
     const btn = document.createElement('button');
     btn.className = 'choice'; btn.textContent = (idx + 1) + '. ' + opt.text;
@@ -391,16 +402,6 @@ function showChoices(options) {
 }
 
 vnEl.addEventListener('click', () => { if (state.scene === 'dialog' && state.onAdvance) state.onAdvance(); });
-
-addEventListener('keydown', (e) => {
-  if (state.scene === 'dialog' && (e.code === 'Space' || e.code === 'Enter')) {
-    e.preventDefault(); state.onAdvance && state.onAdvance();
-  }
-  if (state.scene === 'choice') {
-    const n = parseInt(e.key, 10);
-    if (n >= 1 && n <= choicesEl.children.length) choicesEl.children[n-1].click();
-  }
-});
 
 const cineEl = document.getElementById('cine');
 const cineCaption = document.getElementById('cineCaption');
@@ -422,10 +423,11 @@ function runCutscene({ setup, cameraPos, lookAt, caption, duration, onComplete }
   else setTimeout(finish, duration * 1000);
 }
 
-function playDenisAnim(index) {
+function playDenisAnim(selectElement) {
   if (!denisMixer.mixer || !denisMixer.actions.length) return;
   denisMixer.actions.forEach(a => a.stop());
-  const action = denisMixer.actions[index % denisMixer.actions.length];
+  const idx = parseInt(selectElement.value, 10);
+  const action = denisMixer.actions[idx];
   if (action) { action.reset(); action.setLoop(THREE.LoopRepeat); action.play(); }
 }
 
@@ -438,10 +440,8 @@ function startGame() {
     denis.position.set(3.5, parseFloat(ySlider.value), 1.5); 
     denis.scale.setScalar(parseFloat(scaleSlider.value));
     denis.rotation.y = -1.0; 
-    playDenisAnim(0);
-    
-    // Симулируем событие, чтобы обновить текст
-    scaleSlider.dispatchEvent(new Event('input'));
+    // Запускаем выбранную Idle-анимацию
+    playDenisAnim(idleSelect);
   }
   if (car) {
     car.visible = true;
@@ -478,6 +478,8 @@ function pathDrive() {
   if (denis) {
     denis.position.set(2, parseFloat(ySlider.value), 0);
     denis.rotation.y = -Math.PI / 2;
+    // Включаем выбранную ходьбу
+    playDenisAnim(walkSelect);
   }
   runCutscene({
     caption: 'Двигатель просыпается с низким рыком.',
@@ -498,6 +500,7 @@ function pathInspect() {
   if (denis) {
     denis.position.set(0, parseFloat(ySlider.value), 3.5); 
     denis.rotation.y = Math.PI; 
+    playDenisAnim(idleSelect);
   }
   runCutscene({
     caption: 'Капот поднимается. Пахнет маслом и старым бензином.',
@@ -517,7 +520,7 @@ function pathInspect() {
 function endGame(text) {
   showDialog({
     speaker: 'Конец',
-    text: text + '\n\nСпасибо за игру. Обновите страницу, чтобы начать заново.',
+    text: text + '\n\nСпасибо за игру.',
     onNext: () => {
       vnEl.classList.remove('active');
       document.getElementById('start').classList.add('active');
