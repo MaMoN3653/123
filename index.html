@@ -15,12 +15,10 @@
   #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8) 100%)}
 
-  /* Отладочная панель */
   #debug{position:absolute;left:10px;top:10px;z-index:99;background:rgba(0,0,0,0.8);
     color:#0f0;font-family:monospace;font-size:12px;padding:8px;border-radius:6px;
     pointer-events:none;display:none}
 
-  /* Экран загрузки */
   #loader{position:absolute;inset:0;z-index:100;background:#05070c;display:flex;
     flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
   #loader.hide{opacity:0;pointer-events:none}
@@ -29,7 +27,6 @@
   #progressBar{height:100%;width:0%;background:var(--gold);transition:width .2s}
   #loadStatus{font-size:14px;color:#9aa4b2;min-height:1.2em}
 
-  /* Стартовый экран */
   #start{position:absolute;inset:0;z-index:50;display:none;flex-direction:column;
     align-items:center;justify-content:center;gap:20px;background:radial-gradient(circle at 50% 40%,#1a1f2e,#05070c)}
   #start.active{display:flex}
@@ -39,7 +36,6 @@
     font-size:18px;font-weight:700;cursor:pointer;transition:.15s transform;box-shadow:0 4px 20px rgba(255,213,79,.3)}
   #startBtn:hover{transform:scale(1.05)}
 
-  /* Визуальная новелла */
   #vn{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;justify-content:flex-end;
       padding:0 0 max(16px,env(safe-area-inset-bottom));cursor:pointer}
   #vn.active{display:flex}
@@ -59,7 +55,6 @@
     transition:.15s}
   .choice:hover,.choice:active{border-color:var(--gold);background:rgba(35,40,55,.95);transform:translateY(-1px)}
 
-  /* Катсцена */
   #cine{position:absolute;inset:0;z-index:3;display:none;pointer-events:none}
   #cine.active{display:block}
   #cine .bar{position:absolute;left:0;right:0;height:10vh;background:#000;transition:height .8s ease}
@@ -76,7 +71,7 @@
 <div id="game">
   <div id="three"></div>
   <div id="vignette"></div>
-  <div id="debug"></div> <!-- Отладочная панель -->
+  <div id="debug"></div>
 
   <div id="loader">
     <h2>ЗАГРУЗКА</h2>
@@ -126,6 +121,20 @@ const ASSETS = {
   ferrari: 'ferrari.glb',
   denis: 'denis.glb'
 };
+
+// === ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ (ВЫНЕСЕНЫ В НАЧАЛО) ===
+const state = {
+  scene: 'idle', // idle, dialog, choice, cutscene
+  typing: false,
+  fullText: '',
+  typeTimer: null,
+  onAdvance: null
+};
+
+let car = null;
+let denis = null;
+let carBox, denisBox;
+const denisMixer = { mixer: null, actions: [], clips: [] };
 
 const container = document.getElementById('three');
 const debugEl = document.getElementById('debug');
@@ -218,50 +227,37 @@ preload().then(() => {
   prepareScene();
 });
 
-let car = null;
-let denis = null;
-let carBox, denisBox;
-
-const denisMixer = { mixer: null, actions: [], clips: [] };
-
-// ЯДЕРНЫЙ ФИКС: оборачиваем модель в группу, сбрасываем трансформации, масштабируем группу
 function createFixedModel(gltfScene, targetHeight, name) {
   const wrapper = new THREE.Group();
   
-  // Сбрасываем трансформации корня
   gltfScene.position.set(0, 0, 0);
   gltfScene.rotation.set(0, 0, 0);
   gltfScene.scale.set(1, 1, 1);
   
-  // Считаем начальный Bounding Box
   const box = new THREE.Box3().setFromObject(gltfScene);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  
-  console.log(name + ' Изначальный размер:', size.x.toFixed(2), size.y.toFixed(2), size.z.toFixed(2));
 
-  // 1. Центрируем модель внутри обертки (сдвигаем геометрию к 0,0,0)
+  // 1. Центрируем
   gltfScene.position.x = -center.x;
   gltfScene.position.z = -center.z;
-  gltfScene.position.y = -box.min.y; // Ставим низ на пол
+  gltfScene.position.y = -box.min.y; 
   wrapper.add(gltfScene);
 
-  // 2. Масштабируем обертку до нужного роста
-  // Защита от деления на ноль
+  // 2. Масштабируем
   const safeHeight = size.y > 0.001 ? size.y : 1;
   const scale = targetHeight / safeHeight;
   wrapper.scale.setScalar(scale);
 
-  // 3. Пересчитываем итоговую коробку
   wrapper.updateMatrixWorld(true);
   const finalBox = new THREE.Box3().setFromObject(wrapper);
   
-  return { wrapper, finalBox, size };
+  return { wrapper, finalBox };
 }
 
 function prepareScene() {
   if (assets.ferrari) {
-    const result = createFixedModel(assets.ferrari.scene, 1.5, 'Ferrari'); // Высота 1.5м
+    const result = createFixedModel(assets.ferrari.scene, 1.5, 'Ferrari');
     car = result.wrapper;
     carBox = result.finalBox;
     car.visible = false;
@@ -269,14 +265,13 @@ function prepareScene() {
   }
 
   if (assets.denis) {
-    const result = createFixedModel(assets.denis.scene, 1.8, 'Денис'); // Рост 1.8м
+    const result = createFixedModel(assets.denis.scene, 1.8, 'Денис');
     denis = result.wrapper;
     denisBox = result.finalBox;
     denis.visible = false;
     scene.add(denis);
 
     if (assets.denis.animations && assets.denis.animations.length) {
-      // Микшер вешаем на внутренний объект (gltfScene), а не на обертку
       denisMixer.mixer = new THREE.AnimationMixer(assets.denis.scene);
       denisMixer.clips = assets.denis.animations;
       denisMixer.actions = denisMixer.clips.map(clip => denisMixer.mixer.clipAction(clip));
@@ -288,10 +283,11 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  
   if (denisMixer.mixer) denisMixer.mixer.update(dt);
   
-  // Обновляем отладочную панель
-  if (state.scene !== 'idle' && state.scene !== 'loading' && carBox && denisBox) {
+  // Безопасное обновление дебага (проверяем наличие state)
+  if (state && state.scene !== 'idle' && carBox && denisBox) {
     debugEl.style.display = 'block';
     debugEl.innerHTML = `Ferrari: ${carBox.getSize(new THREE.Vector3()).y.toFixed(2)}м<br>` +
                         `Денис: ${denisBox.getSize(new THREE.Vector3()).y.toFixed(2)}м`;
@@ -307,14 +303,9 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// Плавное наведение камеры (без полета по кривой, чтобы не терять из виду)
 function moveCamera(toPos, toLook, duration, onComplete) {
   const fromPos = camera.position.clone();
   const fromLook = new THREE.Vector3(0,1,0);
-  
-  // Получаем текущий look target (приблизительно)
-  const matrix = new THREE.Matrix4().lookAt(camera.position, new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion).add(camera.position), camera.up);
-  
   const start = performance.now();
   const durMs = duration * 1000;
 
@@ -322,11 +313,8 @@ function moveCamera(toPos, toLook, duration, onComplete) {
     const t = Math.min(1, (performance.now() - start) / durMs);
     const k = t * t * (3 - 2 * t);
     camera.position.lerpVectors(fromPos, toPos, k);
-    
-    // Плавно переводим взгляд
     const currentLook = new THREE.Vector3().lerpVectors(fromLook, toLook, k);
     camera.lookAt(currentLook);
-    
     if (t < 1) requestAnimationFrame(tick);
     else if (onComplete) onComplete();
   }
@@ -339,14 +327,6 @@ const textEl = document.getElementById('text');
 const portraitEl = document.getElementById('portrait');
 const choicesEl = document.getElementById('choices');
 const hintEl = document.getElementById('hint');
-
-const state = {
-  scene: 'idle',
-  typing: false,
-  fullText: '',
-  typeTimer: null,
-  onAdvance: null
-};
 
 function typeText(text, speed = 25) {
   state.typing = true;
@@ -464,7 +444,7 @@ function startGame() {
   
   if (denis) {
     denis.visible = true;
-    denis.position.set(3.5, 0, 2); // Ставим справа от машины
+    denis.position.set(3.5, 0, 2);
     denis.rotation.y = -0.8;
     playDenisAnim(0);
   }
@@ -548,6 +528,7 @@ function endGame(text) {
   });
 }
 
+// Привязка кнопки
 document.getElementById('startBtn').addEventListener('click', startGame);
 </script>
 </body>
