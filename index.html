@@ -7,10 +7,20 @@
     <style>
         body { margin: 0; overflow: hidden; background-color: #87CEEB; touch-action: none; user-select: none; }
         canvas { display: block; }
-        #info {
-            position: absolute; top: 10px; width: 100%; text-align: center;
-            color: white; font-family: sans-serif; font-size: 14px;
-            text-shadow: 1px 1px 2px black; pointer-events: none;
+        
+        /* Окно для ошибок */
+        #debug-info {
+            position: absolute; top: 10px; left: 10px; right: 10px;
+            color: red; font-family: monospace; font-size: 12px;
+            background: rgba(255,255,255,0.8); padding: 5px; border-radius: 5px;
+            display: none; z-index: 100;
+        }
+
+        /* Кнопка сброса камеры */
+        #btn-center {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.5); color: white; padding: 10px 20px;
+            border-radius: 20px; font-family: sans-serif; border: none; z-index: 90;
         }
         
         /* --- UI для мобильного управления --- */
@@ -46,9 +56,9 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
 <body>
-    <div id="info">Джойстик — движение. RUN — бег. ROLL — кувырок.</div>
+    <div id="debug-info"></div>
+    <button id="btn-center">Центрировать модель</button>
 
-    <!-- Элементы управления -->
     <div id="joystick-zone">
         <div id="joystick-knob"></div>
     </div>
@@ -56,7 +66,15 @@
     <div id="btn-roll" class="action-btn">ROLL</div>
 
     <script>
-        // 1. Настройка сцены
+        // Отладчик
+        const debugDiv = document.getElementById('debug-info');
+        function showError(msg) {
+            debugDiv.style.display = 'block';
+            debugDiv.innerHTML += msg + '<br>';
+            console.error(msg);
+        }
+
+        // 1. Сцена
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x87CEEB);
         scene.fog = new THREE.Fog(0x87CEEB, 10, 60);
@@ -68,8 +86,7 @@
         document.body.appendChild(renderer.domElement);
 
         // 2. Свет
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-        scene.add(ambientLight);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
         const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
         dirLight.position.set(10, 20, 10);
         dirLight.castShadow = true;
@@ -93,14 +110,32 @@
         
         let isRolling = false;
         let isRunning = false;
-
-        // Состояние джойстика
         const joystick = { x: 0, y: 0, active: false };
+        let modelLoaded = false;
 
-        // 5. Загрузка модели
+        // 5. Загрузка
         const loader = new THREE.GLTFLoader();
+        // Важно: убедись, что файл называется точно denis.glb и лежит в той же папке!
         loader.load('denis.glb', (gltf) => {
             const model = gltf.scene;
+            
+            // --- АВТОМАСШТАБ ---
+            // Некоторые модели создаются в масштабе 1 unit = 1 см, поэтому они огромные.
+            // Или наоборот микроскопические. Здесь мы подгоняем размер.
+            const box = new THREE.Box3().setFromObject(model);
+            const size = box.getSize(new THREE.Vector3());
+            console.log("Размер модели:", size);
+            
+            // Если модель слишком большая (больше 10 метров) или слишком маленькая (меньше 0.1)
+            // мы масштабируем её до нормального человеческого роста (около 1.8 метра)
+            const targetHeight = 1.8; 
+            const scaleFactor = targetHeight / size.y;
+            model.scale.setScalar(scaleFactor);
+
+            // Ставим модель на землю (ноги на уровне 0)
+            const box2 = new THREE.Box3().setFromObject(model);
+            model.position.y = -box2.min.y;
+
             model.traverse((child) => {
                 if (child.isMesh) {
                     child.castShadow = true;
@@ -114,26 +149,39 @@
                 actions[clip.name] = mixer.clipAction(clip);
             });
 
-            // Стартовая анимация (если Crawl Idle нет, замени на Idle)
-            setAction('Crawl Idle'); 
+            // Включаем Idle (или Crawl Idle, если Idle нет)
+            if(actions['Idle']) setAction('Idle');
+            else if(actions['Crawl Idle']) setAction('Crawl Idle');
+            else if(gltf.animations.length > 0) setAction(gltf.animations[0].name);
 
-            camera.position.set(0, 4, 8);
-            camera.lookAt(player.position);
+            modelLoaded = true;
+            // Настраиваем камеру под персонажа
+            centerCamera();
+
+        }, undefined, (error) => {
+            showError("ОШИБКА ЗАГРУЗКИ denis.glb! Проверь имя файла и сервер (Live Server).");
+            console.error(error);
         });
 
-        // 6. Функция переключения анимаций
+        function centerCamera() {
+            if(!modelLoaded) return;
+            camera.position.set(player.position.x, player.position.y + 3, player.position.z + 6);
+            camera.lookAt(player.position.x, player.position.y + 1, player.position.z);
+        }
+        document.getElementById('btn-center').addEventListener('click', centerCamera);
+
+        // 6. Анимации
         function setAction(name) {
             if (!actions[name] || activeAction === actions[name]) return;
-            
             if (activeAction) activeAction.fadeOut(0.2);
             activeAction = actions[name];
             activeAction.reset().fadeIn(0.2).play();
         }
 
-        // 7. Логика Джойстика (Touch Events)
+        // 7. Джойстик
         const zone = document.getElementById('joystick-zone');
         const knob = document.getElementById('joystick-knob');
-        const maxDist = 40; // Максимальное отклонение ручки
+        const maxDist = 40;
 
         function handleTouch(e) {
             e.preventDefault();
@@ -145,7 +193,6 @@
             let dx = touch.clientX - centerX;
             let dy = touch.clientY - centerY;
             
-            // Ограничиваем движение ручки кругом
             const distance = Math.sqrt(dx * dx + dy * dy);
             if (distance > maxDist) {
                 dx = (dx / distance) * maxDist;
@@ -153,8 +200,6 @@
             }
 
             knob.style.transform = `translate(${dx}px, ${dy}px)`;
-            
-            // Нормализуем значения от -1 до 1
             joystick.x = dx / maxDist;
             joystick.y = dy / maxDist;
         }
@@ -171,12 +216,8 @@
         const btnRun = document.getElementById('btn-run');
         const btnRoll = document.getElementById('btn-roll');
 
-        btnRun.addEventListener('touchstart', (e) => { 
-            e.preventDefault(); isRunning = true; btnRun.classList.add('active-btn'); 
-        }, {passive: false});
-        btnRun.addEventListener('touchend', (e) => { 
-            e.preventDefault(); isRunning = false; btnRun.classList.remove('active-btn'); 
-        });
+        btnRun.addEventListener('touchstart', (e) => { e.preventDefault(); isRunning = true; btnRun.classList.add('active-btn'); }, {passive: false});
+        btnRun.addEventListener('touchend', (e) => { e.preventDefault(); isRunning = false; btnRun.classList.remove('active-btn'); });
 
         btnRoll.addEventListener('touchstart', (e) => { 
             e.preventDefault();
@@ -187,9 +228,7 @@
             }
             btnRoll.classList.add('active-btn');
         }, {passive: false});
-        btnRoll.addEventListener('touchend', (e) => { 
-            e.preventDefault(); btnRoll.classList.remove('active-btn'); 
-        });
+        btnRoll.addEventListener('touchend', (e) => { e.preventDefault(); btnRoll.classList.remove('active-btn'); });
 
         // 9. Игровой цикл
         function animate() {
@@ -197,41 +236,46 @@
             const delta = clock.getDelta();
             if (mixer) mixer.update(delta);
 
+            if (!modelLoaded) {
+                renderer.render(scene, camera);
+                return; // Ждем загрузки модели
+            }
+
             let moveX = joystick.x;
             let moveZ = joystick.y;
             const isMoving = Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1;
 
             if (isMoving && !isRolling) {
-                // Скорость
                 const baseSpeed = 4;
-                const speed = isRunning ? baseSpeed * 2 : baseSpeed;
+                const speed = isRunning ? baseSpeed * 2.5 : baseSpeed;
 
-                // Движение в мировых координатах
                 player.position.x += moveX * speed * delta;
                 player.position.z += moveZ * speed * delta;
 
-                // Поворот модели в сторону движения
                 const targetRotation = Math.atan2(moveX, moveZ);
-                // Плавный поворот
                 let diff = targetRotation - player.rotation.y;
                 while (diff < -Math.PI) diff += Math.PI * 2;
                 while (diff > Math.PI) diff -= Math.PI * 2;
                 player.rotation.y += diff * 10 * delta;
 
-                // Выбор анимации
-                if (isRunning) {
-                    setAction('Sprint');
-                } else {
-                    setAction('Walk Forward');
-                }
+                if (isRunning && actions['Sprint']) setAction('Sprint');
+                else if (actions['Walk Forward']) setAction('Walk Forward');
+                else if (actions['Walk']) setAction('Walk');
             } else {
-                if (!isRolling) setAction('Crawl Idle');
+                if (!isRolling) {
+                    if(actions['Idle']) setAction('Idle');
+                    else if(actions['Crawl Idle']) setAction('Crawl Idle');
+                }
             }
 
-            // Камера (плавно следует за игроком)
-            camera.position.x += (player.position.x - camera.position.x) * 5 * delta;
-            camera.position.z += (player.position.z + 6 - camera.position.z) * 5 * delta;
-            camera.position.y = player.position.y + 3.5;
+            // Плавное следование камеры
+            const targetCamPos = new THREE.Vector3(
+                player.position.x - Math.sin(player.rotation.y) * 6,
+                player.position.y + 3.5,
+                player.position.z - Math.cos(player.rotation.y) * 6
+            );
+            
+            camera.position.lerp(targetCamPos, 5 * delta);
             camera.lookAt(player.position.x, player.position.y + 1.5, player.position.z);
 
             renderer.render(scene, camera);
@@ -239,7 +283,6 @@
 
         animate();
 
-        // Адаптация под поворот экрана
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
