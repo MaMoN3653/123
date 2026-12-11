@@ -1,310 +1,250 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Просмотрщик модели</title>
-<style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#0b0d12;color:#fff;
-    font-family:"Segoe UI",system-ui,sans-serif}
-  #app{position:fixed;inset:0}
-  canvas{display:block}
-  #panel{position:fixed;left:12px;top:12px;z-index:10;background:rgba(10,12,18,.85);
-    border:1px solid rgba(255,213,79,.3);border-radius:12px;padding:12px 14px;
-    font-size:13px;line-height:1.5;max-width:min(90vw,420px);max-height:80vh;overflow:auto;
-    backdrop-filter:blur(6px)}
-  #panel h3{margin:0 0 8px;color:#ffd54f;font-size:14px;letter-spacing:.5px}
-  #panel label{display:block;margin:8px 0 4px;color:#9aa4b2}
-  #panel input[type=file]{color:#fff;font-size:12px}
-  #panel select,#panel button{background:#1a2028;color:#fff;border:1px solid #2a3340;
-    border-radius:8px;padding:6px 10px;font-size:13px;margin-top:4px}
-  #panel button{cursor:pointer;border-color:#ffd54f55}
-  #panel button:hover{border-color:#ffd54f}
-  #info{color:#9fd;font-size:12px;margin-top:8px;white-space:pre-wrap}
-  #bones{color:#9aa4b2;font-size:11px;margin-top:6px;max-height:180px;overflow:auto;
-    white-space:pre-wrap;font-family:monospace}
-  #err{color:#ff6b6b;white-space:pre-wrap;margin-top:8px;font-size:12px}
-  #hint{position:fixed;right:12px;bottom:12px;z-index:10;color:#9aa4b2;font-size:12px;
-    background:rgba(10,12,18,.7);padding:6px 10px;border-radius:8px}
-  #animBar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:10;
-    display:none;gap:8px;align-items:center;background:rgba(10,12,18,.85);
-    border:1px solid rgba(255,213,79,.3);border-radius:12px;padding:8px 12px}
-  #animBar.show{display:flex}
-  #animBar select{background:#1a2028;color:#fff;border:1px solid #2a3340;border-radius:8px;
-    padding:6px 10px;font-size:13px}
-  #animBar button{background:#ffd54f;color:#111;border:0;border-radius:8px;padding:6px 12px;
-    font-weight:700;cursor:pointer}
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Game Mobile</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #87CEEB; touch-action: none; user-select: none; }
+        canvas { display: block; }
+        #info {
+            position: absolute; top: 10px; width: 100%; text-align: center;
+            color: white; font-family: sans-serif; font-size: 14px;
+            text-shadow: 1px 1px 2px black; pointer-events: none;
+        }
+        
+        /* --- UI для мобильного управления --- */
+        #joystick-zone {
+            position: absolute; bottom: 30px; left: 30px;
+            width: 120px; height: 120px;
+            background: rgba(255, 255, 255, 0.2);
+            border: 2px solid rgba(255, 255, 255, 0.5);
+            border-radius: 50%; display: flex; justify-content: center; align-items: center;
+        }
+        #joystick-knob {
+            width: 50px; height: 50px;
+            background: rgba(255, 255, 255, 0.7);
+            border-radius: 50%; position: absolute;
+        }
+        
+        .action-btn {
+            position: absolute; right: 30px;
+            width: 70px; height: 70px;
+            background: rgba(255, 255, 255, 0.3);
+            border: 2px solid rgba(255, 255, 255, 0.6);
+            border-radius: 50%; color: white;
+            font-family: sans-serif; font-weight: bold;
+            display: flex; justify-content: center; align-items: center;
+            text-shadow: 1px 1px 2px black;
+        }
+        #btn-run { bottom: 120px; }
+        #btn-roll { bottom: 30px; right: 110px; }
+        
+        .active-btn { background: rgba(255, 255, 255, 0.6); }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
 <body>
-<div id="app"></div>
+    <div id="info">Джойстик — движение. RUN — бег. ROLL — кувырок.</div>
 
-<div id="panel">
-  <h3>Просмотрщик модели</h3>
-  <label>Файл модели (.glb / .gltf / .fbx)</label>
-  <input type="file" id="file" accept=".glb,.gltf,.fbx,model/gltf-binary,application/octet-stream">
-  <div id="info">Выберите файл…</div>
-  <div id="err"></div>
-  <div id="bones"></div>
-</div>
+    <!-- Элементы управления -->
+    <div id="joystick-zone">
+        <div id="joystick-knob"></div>
+    </div>
+    <div id="btn-run" class="action-btn">RUN</div>
+    <div id="btn-roll" class="action-btn">ROLL</div>
 
-<div id="animBar">
-  <select id="animSelect"></select>
-  <button id="playBtn">▶</button>
-  <button id="pauseBtn">⏸</button>
-</div>
+    <script>
+        // 1. Настройка сцены
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.Fog(0x87CEEB, 10, 60);
 
-<div id="hint">ЛКМ — вращать · колесо — зум · ПКМ — панорама</div>
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
 
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-  }
-}
-</script>
+        // 2. Свет
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(10, 20, 10);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
 
-<script type="module">
-import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        // 3. Земля
+        const floorGeo = new THREE.PlaneGeometry(200, 200);
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x556B2F });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.rotation.x = -Math.PI / 2;
+        floor.receiveShadow = true;
+        scene.add(floor);
 
-const app = document.getElementById('app');
-const infoEl = document.getElementById('info');
-const errEl = document.getElementById('err');
-const bonesEl = document.getElementById('bones');
-const animBar = document.getElementById('animBar');
-const animSelect = document.getElementById('animSelect');
-const playBtn = document.getElementById('playBtn');
-const pauseBtn = document.getElementById('pauseBtn');
+        // 4. Переменные
+        const clock = new THREE.Clock();
+        let mixer;
+        let actions = {};
+        let activeAction;
+        const player = new THREE.Group();
+        scene.add(player);
+        
+        let isRolling = false;
+        let isRunning = false;
 
-// ---------- Сцена ----------
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b0d12);
-scene.fog = new THREE.FogExp2(0x0b0d12, 0.01);
+        // Состояние джойстика
+        const joystick = { x: 0, y: 0, active: false };
 
-const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.01, 10000);
-camera.position.set(4, 2, 6);
+        // 5. Загрузка модели
+        const loader = new THREE.GLTFLoader();
+        loader.load('denis.glb', (gltf) => {
+            const model = gltf.scene;
+            model.traverse((child) => {
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                }
+            });
+            player.add(model);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-app.appendChild(renderer.domElement);
+            mixer = new THREE.AnimationMixer(model);
+            gltf.animations.forEach((clip) => {
+                actions[clip.name] = mixer.clipAction(clip);
+            });
 
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.dampingFactor = 0.08;
-controls.target.set(0, 1, 0);
+            // Стартовая анимация (если Crawl Idle нет, замени на Idle)
+            setAction('Crawl Idle'); 
 
-// Свет
-scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 1.2));
-const key = new THREE.DirectionalLight(0xffffff, 2.2);
-key.position.set(5, 8, 5);
-key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048);
-scene.add(key);
-const fill = new THREE.DirectionalLight(0x88aaff, 0.8);
-fill.position.set(-5, 3, -5);
-scene.add(fill);
+            camera.position.set(0, 4, 8);
+            camera.lookAt(player.position);
+        });
 
-// Земля + сетка
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(200, 200),
-  new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 1 })
-);
-ground.rotation.x = -Math.PI/2;
-ground.receiveShadow = true;
-scene.add(ground);
-const grid = new THREE.GridHelper(200, 100, 0x1f2630, 0x1a2028);
-grid.material.transparent = true;
-grid.material.opacity = 0.6;
-scene.add(grid);
-
-// ---------- Загрузчики ----------
-const draco = new DRACOLoader();
-draco.setDecoderPath('https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/');
-
-const gltfLoader = new GLTFLoader();
-gltfLoader.setDRACOLoader(draco);
-
-const fbxLoader = new FBXLoader();
-
-// ---------- Состояние ----------
-let current = null;       // корневой объект модели
-let mixer = null;
-let actions = [];
-let clips = [];
-
-// ---------- Загрузка файла ----------
-document.getElementById('file').addEventListener('change', (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  errEl.textContent = '';
-  infoEl.textContent = 'Загрузка: ' + file.name + '…';
-  bonesEl.textContent = '';
-  animBar.classList.remove('show');
-  animSelect.innerHTML = '';
-
-  if (current) {
-    scene.remove(current);
-    current = null;
-  }
-  if (mixer) { mixer.stopAllAction(); mixer = null; }
-  actions = []; clips = [];
-
-  const ext = file.name.split('.').pop().toLowerCase();
-  const url = URL.createObjectURL(file);
-
-  const onLoad = (obj, animations) => {
-    current = obj;
-    scene.add(current);
-
-    // Центрируем и ставим на землю
-    const box = new THREE.Box3().setFromObject(current);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    current.position.x -= center.x;
-    current.position.z -= center.z;
-    current.position.y -= box.min.y;
-
-    // Камера под размер модели
-    const maxDim = Math.max(size.x, size.y, size.z) || 1;
-    const dist = maxDim * 1.8;
-    camera.position.set(dist * 0.8, maxDim * 0.8, dist);
-    controls.target.set(0, maxDim * 0.5, 0);
-    controls.update();
-
-    // Тени
-    current.traverse(o => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-        if (o.material) {
-          const mats = Array.isArray(o.material) ? o.material : [o.material];
-          for (const m of mats) {
-            if (m && /glass/i.test(m.name || '')) {
-              m.transparent = true;
-              m.opacity = 0.35;
-              m.depthWrite = false;
-            }
-          }
+        // 6. Функция переключения анимаций
+        function setAction(name) {
+            if (!actions[name] || activeAction === actions[name]) return;
+            
+            if (activeAction) activeAction.fadeOut(0.2);
+            activeAction = actions[name];
+            activeAction.reset().fadeIn(0.2).play();
         }
-      }
-    });
 
-    // Кости
-    const boneNames = [];
-    current.traverse(o => { if (o.isBone) boneNames.push(o.name); });
-    bonesEl.textContent = boneNames.length
-      ? 'Кости (' + boneNames.length + '):\n' + boneNames.join('\n')
-      : 'Костей не найдено';
+        // 7. Логика Джойстика (Touch Events)
+        const zone = document.getElementById('joystick-zone');
+        const knob = document.getElementById('joystick-knob');
+        const maxDist = 40; // Максимальное отклонение ручки
 
-    // Анимации
-    clips = animations || [];
-    infoEl.textContent =
-      'Файл: ' + file.name + '\n' +
-      'Размер: ' + (size.x.toFixed(2) + ' × ' + size.y.toFixed(2) + ' × ' + size.z.toFixed(2)) + ' м\n' +
-      'Мешей: ' + countMeshes(current) + '\n' +
-      'Костей: ' + boneNames.length + '\n' +
-      'Анимаций: ' + clips.length;
+        function handleTouch(e) {
+            e.preventDefault();
+            const touch = e.targetTouches[0];
+            const rect = zone.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
 
-    if (clips.length) {
-      mixer = new THREE.AnimationMixer(current);
-      actions = clips.map((clip, i) => {
-        const action = mixer.clipAction(clip);
-        action.clampWhenFinished = false;
-        action.loop = THREE.LoopRepeat;
-        return action;
-      });
-      clips.forEach((clip, i) => {
-        const opt = document.createElement('option');
-        opt.value = i;
-        opt.textContent = (i+1) + '. ' + clip.name + ' (' + clip.duration.toFixed(2) + 'с)';
-        animSelect.appendChild(opt);
-      });
-      animBar.classList.add('show');
-      playAction(0);
-    } else {
-      infoEl.textContent += '\n\n⚠ Анимаций нет — модель в статичной позе.';
-    }
-  };
+            let dx = touch.clientX - centerX;
+            let dy = touch.clientY - centerY;
+            
+            // Ограничиваем движение ручки кругом
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            if (distance > maxDist) {
+                dx = (dx / distance) * maxDist;
+                dy = (dy / distance) * maxDist;
+            }
 
-  const onError = (err) => {
-    console.error(err);
-    errEl.textContent = 'Ошибка загрузки: ' + (err.message || err);
-    infoEl.textContent = '';
-  };
+            knob.style.transform = `translate(${dx}px, ${dy}px)`;
+            
+            // Нормализуем значения от -1 до 1
+            joystick.x = dx / maxDist;
+            joystick.y = dy / maxDist;
+        }
 
-  if (ext === 'glb' || ext === 'gltf') {
-    gltfLoader.load(url, (gltf) => {
-      onLoad(gltf.scene, gltf.animations);
-      URL.revokeObjectURL(url);
-    }, undefined, (e) => { onError(e); URL.revokeObjectURL(url); });
-  } else if (ext === 'fbx') {
-    fbxLoader.load(url, (obj) => {
-      onLoad(obj, obj.animations || []);
-      URL.revokeObjectURL(url);
-    }, undefined, (e) => { onError(e); URL.revokeObjectURL(url); });
-  } else {
-    errEl.textContent = 'Поддерживаются .glb, .gltf, .fbx';
-  }
-});
+        zone.addEventListener('touchstart', (e) => { joystick.active = true; handleTouch(e); }, {passive: false});
+        zone.addEventListener('touchmove', handleTouch, {passive: false});
+        zone.addEventListener('touchend', () => {
+            joystick.active = false;
+            joystick.x = 0; joystick.y = 0;
+            knob.style.transform = `translate(0px, 0px)`;
+        });
 
-function countMeshes(root) {
-  let n = 0;
-  root.traverse(o => { if (o.isMesh) n++; });
-  return n;
-}
+        // 8. Кнопки
+        const btnRun = document.getElementById('btn-run');
+        const btnRoll = document.getElementById('btn-roll');
 
-// ---------- Управление анимациями ----------
-function playAction(index) {
-  if (!mixer || !actions.length) return;
-  actions.forEach(a => a.stop());
-  const action = actions[index];
-  if (!action) return;
-  action.reset();
-  action.play();
-  animSelect.value = String(index);
-}
+        btnRun.addEventListener('touchstart', (e) => { 
+            e.preventDefault(); isRunning = true; btnRun.classList.add('active-btn'); 
+        }, {passive: false});
+        btnRun.addEventListener('touchend', (e) => { 
+            e.preventDefault(); isRunning = false; btnRun.classList.remove('active-btn'); 
+        });
 
-playBtn.onclick = () => {
-  if (!actions.length) return;
-  const idx = parseInt(animSelect.value, 10) || 0;
-  playAction(idx);
-};
-pauseBtn.onclick = () => {
-  if (!mixer) return;
-  if (mixer.timeScale === 0) {
-    mixer.timeScale = 1;
-  } else {
-    mixer.timeScale = 0;
-  }
-};
-animSelect.onchange = () => {
-  playAction(parseInt(animSelect.value, 10) || 0);
-};
+        btnRoll.addEventListener('touchstart', (e) => { 
+            e.preventDefault();
+            if (!isRolling && actions['Roll']) {
+                isRolling = true;
+                setAction('Roll');
+                setTimeout(() => { isRolling = false; }, 1470); 
+            }
+            btnRoll.classList.add('active-btn');
+        }, {passive: false});
+        btnRoll.addEventListener('touchend', (e) => { 
+            e.preventDefault(); btnRoll.classList.remove('active-btn'); 
+        });
 
-// ---------- Рендер-цикл ----------
-const clock = new THREE.Clock();
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  if (mixer) mixer.update(dt);
-  controls.update();
-  renderer.render(scene, camera);
-}
-animate();
+        // 9. Игровой цикл
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+            if (mixer) mixer.update(delta);
 
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
-</script>
+            let moveX = joystick.x;
+            let moveZ = joystick.y;
+            const isMoving = Math.abs(moveX) > 0.1 || Math.abs(moveZ) > 0.1;
+
+            if (isMoving && !isRolling) {
+                // Скорость
+                const baseSpeed = 4;
+                const speed = isRunning ? baseSpeed * 2 : baseSpeed;
+
+                // Движение в мировых координатах
+                player.position.x += moveX * speed * delta;
+                player.position.z += moveZ * speed * delta;
+
+                // Поворот модели в сторону движения
+                const targetRotation = Math.atan2(moveX, moveZ);
+                // Плавный поворот
+                let diff = targetRotation - player.rotation.y;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                player.rotation.y += diff * 10 * delta;
+
+                // Выбор анимации
+                if (isRunning) {
+                    setAction('Sprint');
+                } else {
+                    setAction('Walk Forward');
+                }
+            } else {
+                if (!isRolling) setAction('Crawl Idle');
+            }
+
+            // Камера (плавно следует за игроком)
+            camera.position.x += (player.position.x - camera.position.x) * 5 * delta;
+            camera.position.z += (player.position.z + 6 - camera.position.z) * 5 * delta;
+            camera.position.y = player.position.y + 3.5;
+            camera.lookAt(player.position.x, player.position.y + 1.5, player.position.z);
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        // Адаптация под поворот экрана
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
 </body>
 </html>
