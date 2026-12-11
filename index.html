@@ -15,6 +15,17 @@
   #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8) 100%)}
 
+  /* HUD */
+  #scoreHud{position:absolute;left:20px;top:20px;z-index:10;display:none;
+    color:var(--gold);font-family:monospace;font-size:28px;font-weight:bold;
+    text-shadow:0 0 10px rgba(255,213,79,.5)}
+  #scoreHud.active{display:block}
+  #speedHud{position:absolute;right:20px;bottom:20px;z-index:10;display:none;
+    color:#fff;font-family:monospace;font-size:24px;font-weight:bold;
+    text-shadow:0 0 10px rgba(255,255,255,.3)}
+  #speedHud.active{display:block}
+
+  /* Кнопки управления для мобилки */
   #mobileControls{position:absolute;bottom:20px;left:0;right:0;z-index:10;display:none;
     justify-content:space-between;padding:0 20px;pointer-events:none}
   #mobileControls.active{display:flex}
@@ -22,11 +33,6 @@
     border-radius:50%;color:var(--gold);font-size:24px;font-weight:bold;display:flex;
     align-items:center;justify-content:center;pointer-events:auto;user-select:none}
   .control-btn:active{background:rgba(255,213,79,.3)}
-
-  #speedHud{position:absolute;right:20px;bottom:20px;z-index:10;display:none;
-    color:var(--gold);font-family:monospace;font-size:24px;font-weight:bold;
-    text-shadow:0 0 10px rgba(255,213,79,.5)}
-  #speedHud.active{display:block}
 
   #loader{position:absolute;inset:0;z-index:100;background:#05070c;display:flex;
     flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
@@ -81,11 +87,13 @@
   <div id="three"></div>
   <div id="vignette"></div>
   
+  <div id="scoreHud">Очки: 0</div>
+  <div id="speedHud">0 км/ч</div>
+
   <div id="mobileControls">
     <div class="control-btn" id="btnLeft">◀</div>
     <div class="control-btn" id="btnRight">▶</div>
   </div>
-  <div id="speedHud">0 км/ч</div>
 
   <div id="loader">
     <h2>ЗАГРУЗКА</h2>
@@ -137,21 +145,25 @@ const DENIS_Y = 0.6;
 const DENIS_IDLE_ANIM = "turn 90 right";
 const DENIS_WALK_ANIM = "Walk";
 
-const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null, isDriving: false };
+const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null, isDriving: false, isGameOver: false };
 
 let car = null;
 let denis = null;
 const denisMixer = { mixer: null, actions: {} };
 
 let carSpeed = 0;
-const ROAD_WIDTH = 12;
 let carX = 0;
+const ROAD_WIDTH = 12;
 
 let roadMarkings = [];
 let roadPillars = [];
+let obstacles = [];
+let score = 0;
+let spawnTimer = 0;
 
 const container = document.getElementById('three');
 const speedHud = document.getElementById('speedHud');
+const scoreHud = document.getElementById('scoreHud');
 const mobileControls = document.getElementById('mobileControls');
 const loadStatusEl = document.getElementById('loadStatus');
 
@@ -215,6 +227,43 @@ function createRoad() {
 }
 createRoad();
 
+// --- ГЕНЕРАЦИЯ ПРЕПЯТСТВИЙ (Машины из кубов) ---
+const obsColors = [0x2244ff, 0x44ff44, 0xffaa00, 0xffffff];
+function spawnObstacle() {
+  const group = new THREE.Group();
+  const color = obsColors[Math.floor(Math.random() * obsColors.length)];
+  const mat = new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.5 });
+  
+  // Кузов
+  const body = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 4), mat);
+  body.position.y = 0.5;
+  body.castShadow = true;
+  group.add(body);
+  
+  // Крыша
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.8, 2), mat);
+  roof.position.set(0, 1.4, 0);
+  roof.castShadow = true;
+  group.add(roof);
+  
+  // Фары
+  const lightMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff });
+  const l1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.1), lightMat);
+  l1.position.set(0.6, 0.6, 2);
+  group.add(l1);
+  const l2 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.1), lightMat);
+  l2.position.set(-0.6, 0.6, 2);
+  group.add(l2);
+
+  // Позиция (случайная полоса, вдалеке)
+  const lanes = [-4, 0, 4];
+  group.position.x = lanes[Math.floor(Math.random() * lanes.length)];
+  group.position.z = -200;
+  
+  scene.add(group);
+  obstacles.push(group);
+}
+
 const loader = new GLTFLoader();
 const draco = new DRACOLoader();
 draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
@@ -230,10 +279,7 @@ function loadAsset(name, url) {
       resolve(); 
     }, (xhr) => {
       if (xhr.total) loadStatusEl.textContent = `Загрузка ${name}: ${Math.round(xhr.loaded / xhr.total * 100)}%`;
-    }, (err) => {
-      console.error(err);
-      reject(err);
-    });
+    }, (err) => reject(err));
   });
 }
 
@@ -242,15 +288,13 @@ async function preload() {
   try {
     await loadAsset('ferrari', ASSETS.ferrari);
     bar.style.width = '50%';
-    await new Promise(r => setTimeout(r, 300));
     await loadAsset('denis', ASSETS.denis);
     bar.style.width = '100%';
-    
     document.getElementById('loader').classList.add('hide');
     document.getElementById('start').classList.add('active');
     prepareScene();
   } catch (e) {
-    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка!<br>Проверьте консоль (F12).<br>${e.message || ''}</span>`;
+    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>${e.message || ''}</span>`;
   }
 }
 preload();
@@ -271,8 +315,7 @@ function createFixedModel(gltfScene, targetSize, scaleByLength) {
   wrapper.add(gltfScene);
 
   let currentSize = scaleByLength ? Math.max(size.x, size.z) : size.y;
-  const safeSize = currentSize > 0.001 ? currentSize : 1;
-  const scale = targetSize / safeSize;
+  const scale = targetSize / (currentSize > 0.001 ? currentSize : 1);
   wrapper.scale.setScalar(scale);
   wrapper.updateMatrixWorld(true);
   
@@ -302,27 +345,34 @@ function prepareScene() {
   }
 }
 
+// --- ЛОГИКА ВОЖДЕНИЯ И СТОЛКНОВЕНИЙ ---
 function updateDriving(dt) {
-  if (!state.isDriving) return;
+  if (!state.isDriving || state.isGameOver) return;
 
-  if (carSpeed < 160) carSpeed += 20 * dt;
+  // Разгон и очки за скорость
+  if (carSpeed < 180) carSpeed += 15 * dt;
   speedHud.textContent = Math.round(carSpeed) + ' км/ч';
 
+  score += carSpeed * dt * 0.1;
+  scoreHud.textContent = 'Очки: ' + Math.floor(score);
+
+  // Управление
   const turnSpeed = carSpeed * 0.05;
-  const leftPressed = keys['ArrowLeft'] || keys['KeyA'] || touchLeft;
-  const rightPressed = keys['ArrowRight'] || keys['KeyD'] || touchRight;
+  const left = keys['ArrowLeft'] || keys['KeyA'] || touchLeft;
+  const right = keys['ArrowRight'] || keys['KeyD'] || touchRight;
 
-  if (leftPressed) carX -= turnSpeed * dt;
-  if (rightPressed) carX += turnSpeed * dt;
+  if (left) carX -= turnSpeed * dt;
+  if (right) carX += turnSpeed * dt;
 
-  carX = Math.max(-ROAD_WIDTH/2 + 1, Math.min(ROAD_WIDTH/2 - 1, carX));
+  carX = Math.max(-ROAD_WIDTH/2 + 1.5, Math.min(ROAD_WIDTH/2 - 1.5, carX));
   
-  const targetTilt = (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0);
+  const targetTilt = (right ? 1 : 0) - (left ? 1 : 0);
   car.rotation.z += (targetTilt * 0.1 - car.rotation.z) * 0.1;
 
   car.position.x = carX;
-  if (denis) denis.position.x = carX + 0.3;
+  if (denis) denis.position.x = carX - 0.4;
 
+  // Двигаем мир
   const moveSpeed = carSpeed * 0.5;
   
   roadMarkings.forEach(line => {
@@ -335,10 +385,52 @@ function updateDriving(dt) {
     if (pillar.position.z > 10) pillar.position.z -= 500;
   });
 
+  // Препятствия
+  spawnTimer += dt;
+  if (spawnTimer > 2.0) {
+    spawnObstacle();
+    spawnTimer = 0;
+  }
+
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const obs = obstacles[i];
+    obs.position.z += moveSpeed * dt;
+
+    // Столкновение (проверка дистанции)
+    if (Math.abs(obs.position.z - car.position.z) < 3 && Math.abs(obs.position.x - carX) < 2.5) {
+      triggerGameOver();
+      return;
+    }
+
+    // Если уехала далеко назад — удаляем
+    if (obs.position.z > 20) {
+      scene.remove(obs);
+      obstacles.splice(i, 1);
+    }
+  }
+
+  // Тряска камеры
   const shake = carSpeed > 100 ? (Math.random() - 0.5) * 0.05 : 0;
   camera.position.x = carX + shake;
   camera.position.y = 4 + shake;
   camera.lookAt(carX, 1, -10);
+}
+
+function triggerGameOver() {
+  state.isGameOver = true;
+  carSpeed = 0;
+  
+  // Взрыв (просто красная вспышка)
+  scene.background = new THREE.Color(0xff0000);
+  setTimeout(() => scene.background = new THREE.Color(0x0a0a1a), 200);
+
+  showDialog({
+    speaker: 'Авария',
+    text: `Вы врезались! Ваш результат: ${Math.floor(score)} очков.`,
+    onNext: () => {
+      location.reload(); // Перезапуск
+    }
+  });
 }
 
 const clock = new THREE.Clock();
@@ -363,6 +455,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+// --- НОВЕЛЛА ---
 const vnEl = document.getElementById('vn');
 const speakerEl = document.getElementById('speaker');
 const textEl = document.getElementById('text');
@@ -405,9 +498,6 @@ function showChoices(options) {
 
 vnEl.addEventListener('click', () => { if (state.scene === 'dialog' && state.onAdvance) state.onAdvance(); });
 
-const cineEl = document.getElementById('cine');
-const cineCaption = document.getElementById('cineCaption');
-
 function moveCamera(toPos, toLook, duration, onComplete) {
   const fromPos = camera.position.clone();
   const start = performance.now();
@@ -422,6 +512,9 @@ function moveCamera(toPos, toLook, duration, onComplete) {
   }
   tick();
 }
+
+const cineEl = document.getElementById('cine');
+const cineCaption = document.getElementById('cineCaption');
 
 function runCutscene({ setup, cameraPos, lookAt, caption, duration, onComplete }) {
   state.scene = 'cutscene'; vnEl.classList.remove('active');
@@ -495,20 +588,33 @@ function startGame() {
 
 function startDriving() {
   if (denis) {
-    denis.position.set(0.3, DENIS_Y - 0.2, 0); 
-    denis.rotation.y = 0;
-    setDenisAnimation(DENIS_IDLE_ANIM, false);
+    // САЖАЕМ ЗА РУЛЬ
+    denis.position.set(-0.4, DENIS_Y - 0.6, 0.2); 
+    denis.rotation.y = Math.PI; 
+    
+    setDenisAnimation(DENIS_WALK_ANIM, false);
+    if (denisMixer.actions[DENIS_WALK_ANIM]) denisMixer.actions[DENIS_WALK_ANIM].time = 0.5;
+
+    // ГНЁМ НОГИ
+    denis.traverse((child) => {
+      if (child.isBone) {
+        const name = child.name.toLowerCase();
+        if (name.includes('upperleg') || name.includes('thigh')) child.rotation.x -= 1.4; 
+        if (name.includes('lowerleg') || name.includes('calf') || name.includes('shin')) child.rotation.x += 1.5;
+      }
+    });
   }
   
   moveCamera(new THREE.Vector3(0, 4, 12), new THREE.Vector3(0, 1, 0), 2, () => {
     state.isDriving = true;
     speedHud.classList.add('active');
+    scoreHud.classList.add('active');
     mobileControls.classList.add('active');
     carSpeed = 50;
 
     showDialog({
       speaker: 'Денис',
-      text: 'Поехали.',
+      text: 'Поехали. Уворачивайся от машин!',
       onNext: () => {
         vnEl.classList.remove('active');
         state.scene = 'gameplay';
