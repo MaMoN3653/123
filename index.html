@@ -1,233 +1,854 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <title>GLB Viewer с анимациями</title>
-    <style>
-        body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; background: #1a1a1a; }
-        #controls {
-            position: absolute; top: 10px; left: 10px; z-index: 10;
-            background: rgba(0,0,0,0.7); padding: 12px; border-radius: 8px;
-            color: #fff; display: flex; flex-direction: column; gap: 8px;
-            max-width: 280px;
-        }
-        #controls label { font-size: 13px; }
-        #controls select, #controls button, #controls input[type="file"] {
-            background: #333; color: #fff; border: 1px solid #555;
-            padding: 6px; border-radius: 4px; width: 100%; box-sizing: border-box;
-        }
-        #controls button { cursor: pointer; background: #4a4aff; border: none; }
-        #controls button:hover { background: #6a6aff; }
-        #info { position: absolute; bottom: 10px; left: 10px; color: #aaa; font-size: 12px; z-index: 10; }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Ferrari: Ночная смена</title>
+<style>
+  :root{--gold:#ffd54f;--bg:#0b0d12;--panel:rgba(10,12,18,.85)}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:#fff;
+    font-family:"Segoe UI",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  #game{position:fixed;inset:0}
+  #three{position:absolute;inset:0;z-index:1}
+  #three canvas{display:block;width:100%;height:100%}
+  #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
+    background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8) 100%)}
+
+  #hud{position:absolute;inset:0;z-index:10;pointer-events:none;display:none}
+  #hud.active{display:block}
+  
+  #scoreHud{position:absolute;left:20px;top:20px;
+    color:var(--gold);font-family:monospace;font-size:24px;font-weight:bold;
+    text-shadow:0 0 10px rgba(255,213,79,.5)}
+  #speedHud{position:absolute;right:20px;bottom:20px;
+    color:#fff;font-family:monospace;font-size:24px;font-weight:bold;
+    text-shadow:0 0 10px rgba(255,255,255,.3)}
+  #distanceHud{position:absolute;left:50%;top:20px;transform:translateX(-50%);
+    color:#fff;font-family:monospace;font-size:20px;text-align:center}
+  #distanceBar{width:200px;height:6px;background:#333;border-radius:3px;margin-top:5px;overflow:hidden}
+  #distanceFill{height:100%;width:0%;background:var(--gold);transition:width .1s}
+
+  #mobileControls{position:absolute;bottom:20px;left:0;right:0;z-index:10;display:none;
+    justify-content:space-between;padding:0 20px;pointer-events:none}
+  #mobileControls.active{display:flex}
+  .control-btn{width:70px;height:70px;background:rgba(10,12,18,.7);border:2px solid var(--gold);
+    border-radius:50%;color:var(--gold);font-size:24px;font-weight:bold;display:flex;
+    align-items:center;justify-content:center;pointer-events:auto;user-select:none}
+  .control-btn:active{background:rgba(255,213,79,.3)}
+
+  #loader{position:absolute;inset:0;z-index:100;background:#05070c;display:flex;
+    flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .5s}
+  #loader.hide{opacity:0;pointer-events:none}
+  #loader h2{color:var(--gold);letter-spacing:2px;margin:0}
+  #progressWrap{width:min(80vw,400px);height:6px;background:#222;border-radius:3px;overflow:hidden}
+  #progressBar{height:100%;width:0%;background:var(--gold);transition:width .2s}
+  #loadStatus{font-size:14px;color:#9aa4b2;min-height:1.2em;text-align:center;max-width:80vw}
+
+  #start{position:absolute;inset:0;z-index:50;display:none;flex-direction:column;
+    align-items:center;justify-content:center;gap:20px;background:radial-gradient(circle at 50% 40%,#1a1f2e,#05070c)}
+  #start.active{display:flex}
+  #start h1{margin:0;font-size:clamp(28px,6vw,52px);color:var(--gold);letter-spacing:3px;text-align:center;text-shadow:0 4px 20px rgba(0,0,0,.8)}
+  #start p{margin:0;color:#9aa4b2;text-align:center;max-width:min(90vw,520px);line-height:1.6}
+  #startBtn{background:var(--gold);color:#111;border:0;padding:16px 48px;border-radius:12px;
+    font-size:18px;font-weight:700;cursor:pointer;transition:.15s transform;box-shadow:0 4px 20px rgba(255,213,79,.3)}
+  #startBtn:hover{transform:scale(1.05)}
+
+  #vn{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;justify-content:flex-end;
+      padding:0 0 max(16px,env(safe-area-inset-bottom));cursor:pointer}
+  #vn.active{display:flex}
+  #portrait{position:absolute;left:0;bottom:0;width:min(38vw,420px);height:auto;z-index:2;
+    pointer-events:none;filter:drop-shadow(0 0 24px rgba(0,0,0,.8));display:none}
+  #dialog{position:relative;z-index:3;margin:0 auto;width:min(92vw,980px);
+    background:var(--panel);border:1px solid rgba(255,213,79,.35);border-radius:14px;
+    padding:16px 20px 18px;backdrop-filter:blur(8px);box-shadow:0 10px 40px rgba(0,0,0,.6)}
+  #speaker{color:var(--gold);font-weight:700;letter-spacing:.5px;margin-bottom:6px;font-size:15px}
+  #text{font-size:clamp(15px,2.2vw,19px);line-height:1.55;min-height:3.2em}
+  #hint{margin-top:10px;color:#9aa4b2;font-size:12px;text-align:right;opacity:0;transition:opacity .3s}
+
+  #choices{position:relative;z-index:3;display:flex;flex-direction:column;gap:10px;
+    margin:12px auto 0;width:min(92vw,980px);cursor:default}
+  .choice{background:rgba(20,24,34,.9);border:1px solid rgba(255,213,79,.3);color:#fff;
+    padding:14px 18px;border-radius:10px;font-size:15px;cursor:pointer;text-align:left;
+    transition:.15s}
+  .choice:hover,.choice:active{border-color:var(--gold);background:rgba(35,40,55,.95);transform:translateY(-1px)}
+
+  #cine{position:absolute;inset:0;z-index:3;display:none;pointer-events:none}
+  #cine.active{display:block}
+  #cine .bar{position:absolute;left:0;right:0;height:10vh;background:#000;transition:height .8s ease}
+  #cine .bar.top{top:0}
+  #cine .bar.bottom{bottom:0}
+  #cine.show .bar{height:0}
+  #cine .caption{position:absolute;left:0;right:0;bottom:12vh;text-align:center;
+    font-size:clamp(18px,3vw,28px);letter-spacing:1px;color:#fff;opacity:0;transition:opacity .8s;
+    text-shadow:0 2px 12px #000, 0 0 30px #000}
+  #cine .caption.show{opacity:1}
+</style>
 </head>
 <body>
+<div id="game">
+  <div id="three"></div>
+  <div id="vignette"></div>
+  
+  <div id="hud">
+    <div id="scoreHud">Очки: 0</div>
+    <div id="distanceHud">
+      ДО ФИНИША: 3000 м
+      <div id="distanceBar"><div id="distanceFill"></div></div>
+    </div>
+    <div id="speedHud">0 км/ч</div>
+  </div>
 
-<div id="controls">
-    <label>Загрузить GLB/GLTF файл:</label>
-    <input type="file" id="fileInput" accept=".glb,.gltf">
-    <label>Анимация:</label>
-    <select id="animSelect"></select>
-    <button id="playPause">Пауза</button>
-    <label>Скорость: <span id="speedVal">1.0</span>x</label>
-    <input type="range" id="speedRange" min="0" max="2" step="0.1" value="1">
-    <button id="resetCam">Сбросить камеру</button>
+  <div id="mobileControls">
+    <div class="control-btn" id="btnLeft">◀</div>
+    <div class="control-btn" id="btnRight">▶</div>
+  </div>
+
+  <div id="loader">
+    <h2>ЗАГРУЗКА</h2>
+    <div id="progressWrap"><div id="progressBar"></div></div>
+    <div id="loadStatus">Инициализация...</div>
+  </div>
+
+  <div id="start">
+    <h1>FERRARI: НОЧНАЯ СМЕНА</h1>
+    <p>Помоги Денису добраться до финиша. Уворачивайся от Маккуинов!</p>
+    <button id="startBtn">Начать</button>
+  </div>
+
+  <div id="cine">
+    <div class="bar top"></div>
+    <div class="bar bottom"></div>
+    <div class="caption" id="cineCaption"></div>
+  </div>
+
+  <div id="vn">
+    <img id="portrait" alt="">
+    <div id="dialog">
+      <div id="speaker"></div>
+      <div id="text"></div>
+      <div id="hint">▼</div>
+    </div>
+    <div id="choices"></div>
+  </div>
 </div>
-<div id="info">Перетащите файл сюда или выберите через кнопку. ЛКМ — вращение, колесо — зум, ПКМ — панорама.</div>
 
 <script type="importmap">
 {
-    "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-    }
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
 }
 </script>
 
 <script type="module">
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-// --- Сцена ---
+const ASSETS = { 
+  ferrari: 'ferrari.glb', 
+  denis: 'denis.glb', 
+  mcqueen: 'lightning_mcqueen_v2.glb' 
+};
+
+const DENIS_SCALE = 1.7;
+const DENIS_Y = 0.6;
+const ANIM_IDLE = "Walk Formal"; 
+const ANIM_WALK = "Walk"; 
+const ANIM_FLIP = "Roll"; 
+
+const TARGET_DISTANCE = 3000;
+
+const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null, isDriving: false };
+
+let car = null;
+let denis = null;
+let mcqueenTemplate = null; 
+const denisMixer = { mixer: null, actions: {} };
+
+let carSpeed = 0;
+let carX = 0;
+const ROAD_WIDTH = 12;
+
+let roadMarkings = [];
+let roadPillars = [];
+let cityBuildings = [];
+let obstacles = [];
+let score = 0;
+let distanceLeft = TARGET_DISTANCE;
+let crashes = 0;
+let spawnTimer = 0;
+let invulnerableTimer = 0;
+
+const container = document.getElementById('three');
+const hud = document.getElementById('hud');
+const speedHud = document.getElementById('speedHud');
+const scoreHud = document.getElementById('scoreHud');
+const distanceHud = document.getElementById('distanceHud');
+const mobileControls = document.getElementById('mobileControls');
+const loadStatusEl = document.getElementById('loadStatus');
+
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x1a1a1a);
+scene.background = new THREE.Color(0x0a0a1a); 
+scene.fog = new THREE.FogExp2(0x0a0a1a, 0.015);
 
-// --- Камера ---
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1000);
-camera.position.set(3, 3, 5);
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 2000);
+camera.position.set(0, 4, 12);
 
-// --- Рендерер ---
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(devicePixelRatio);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-document.body.appendChild(renderer.domElement);
+container.appendChild(renderer.domElement);
 
-// --- Свет ---
-scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-const dirLight = new THREE.DirectionalLight(0xffffff, 2);
-dirLight.position.set(5, 10, 7);
-dirLight.castShadow = true;
-scene.add(dirLight);
-const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
-scene.add(hemi);
+const pmremGenerator = new THREE.PMREMGenerator(renderer);
+scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
 
-// --- Сетка ---
-const grid = new THREE.GridHelper(20, 20, 0x666666, 0x333333);
-scene.add(grid);
+scene.add(new THREE.HemisphereLight(0x4455ff, 0x111122, 0.6));
+const moonLight = new THREE.DirectionalLight(0x8899ff, 1.5);
+moonLight.position.set(-20, 30, 10);
+moonLight.castShadow = true;
+scene.add(moonLight);
 
-// --- Управление ---
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.target.set(0, 1, 0);
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(1000, 1000),
+  new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 1 })
+);
+ground.rotation.x = -Math.PI/2;
+ground.position.y = -0.1;
+ground.receiveShadow = true;
+scene.add(ground);
 
-// --- Загрузка модели ---
-let mixer = null;
-let currentAction = null;
-let actions = [];
-let model = null;
-let isPaused = false;
+function createCitySide(side) {
+  const group = new THREE.Group();
+  const bldgColors = [0x1a1a2e, 0x16213e, 0x0f3460, 0x222222];
+  const count = 15;
+  
+  for (let i = 0; i < count; i++) {
+    const height = 10 + Math.random() * 30;
+    const width = 5 + Math.random() * 10;
+    const color = bldgColors[Math.floor(Math.random() * bldgColors.length)];
+    
+    const geo = new THREE.BoxGeometry(width, height, 5 + Math.random() * 10);
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.8 });
+    const bldg = new THREE.Mesh(geo, mat);
+    
+    const winMat = new THREE.MeshStandardMaterial({ color: 0xffdd88, emissive: 0xffaa00, emissiveIntensity: 0.8 });
+    for(let w = 0; w < 3; w++) {
+        const win = new THREE.Mesh(new THREE.BoxGeometry(width*0.8, 1, 0.1), winMat);
+        win.position.set(0, -height/2 + 2 + w*3, (side === 'left' ? 1 : -1) * (geo.parameters.depth/2));
+        bldg.add(win);
+    }
 
-const loader = new GLTFLoader();
-
-function loadModel(url) {
-    loader.load(url, (gltf) => {
-        // Удалить предыдущую модель
-        if (model) {
-            scene.remove(model);
-            if (mixer) mixer.stopAllAction();
-        }
-        model = gltf.scene;
-        model.traverse(o => {
-            if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
-        });
-        scene.add(model);
-
-        // Центрируем и подгоняем камеру
-        const box = new THREE.Box3().setFromObject(model);
-        const size = box.getSize(new THREE.Vector3()).length();
-        const center = box.getCenter(new THREE.Vector3());
-        model.position.sub(center); // центрируем модель в начале координат
-        controls.target.set(0, box.getSize(new THREE.Vector3()).y / 2, 0);
-
-        camera.position.set(size * 0.7, size * 0.6, size * 0.7);
-        camera.near = size / 100;
-        camera.far = size * 100;
-        camera.updateProjectionMatrix();
-        controls.update();
-
-        // Анимации
-        actions = [];
-        mixer = new THREE.AnimationMixer(model);
-        const select = document.getElementById('animSelect');
-        select.innerHTML = '';
-
-        if (gltf.animations && gltf.animations.length) {
-            gltf.animations.forEach((clip, i) => {
-                const action = mixer.clipAction(clip);
-                action.play();
-                actions.push(action);
-                const opt = document.createElement('option');
-                opt.value = i;
-                opt.textContent = clip.name || `Анимация ${i + 1}`;
-                select.appendChild(opt);
-            });
-            // Играем только первую, остальные ставим на паузу
-            actions.forEach((a, i) => {
-                if (i === 0) { a.play(); currentAction = a; }
-                else { a.stop(); }
-            });
-            select.value = 0;
-            select.disabled = false;
-        } else {
-            const opt = document.createElement('option');
-            opt.textContent = 'Нет анимаций';
-            select.appendChild(opt);
-            select.disabled = true;
-        }
-        isPaused = false;
-        document.getElementById('playPause').textContent = 'Пауза';
-    }, undefined, (err) => {
-        console.error(err);
-        alert('Ошибка загрузки модели. Проверьте файл.');
-    });
+    bldg.position.set(
+      side === 'left' ? -ROAD_WIDTH/2 - 6 - width/2 - Math.random() * 5 : ROAD_WIDTH/2 + 6 + width/2 + Math.random() * 5,
+      height / 2,
+      -i * 40 - Math.random() * 20
+    );
+    group.add(bldg);
+  }
+  scene.add(group);
+  return group;
 }
 
-// --- Переключение анимации ---
-document.getElementById('animSelect').addEventListener('change', (e) => {
-    const idx = parseInt(e.target.value);
-    if (!actions.length) return;
-    if (currentAction) currentAction.fadeOut(0.3);
-    currentAction = actions[idx];
-    currentAction.reset().fadeIn(0.3).play();
-    currentAction.paused = isPaused;
-});
+const cityLeft = createCitySide('left');
+const cityRight = createCitySide('right');
 
-// --- Пауза / продолжение ---
-document.getElementById('playPause').addEventListener('click', () => {
-    isPaused = !isPaused;
-    if (currentAction) currentAction.paused = isPaused;
-    document.getElementById('playPause').textContent = isPaused ? 'Продолжить' : 'Пауза';
-});
+function createRoad() {
+  const lineMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x333333 });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0xff8800, emissive: 0xff4400 });
+  const geometry = new THREE.BoxGeometry(0.2, 0.01, 2);
+  const pillarGeo = new THREE.CylinderGeometry(0.1, 0.1, 2, 8);
 
-// --- Скорость ---
-document.getElementById('speedRange').addEventListener('input', (e) => {
-    const s = parseFloat(e.target.value);
-    document.getElementById('speedVal').textContent = s.toFixed(1);
-    if (mixer) mixer.timeScale = s;
-});
+  for (let i = 0; i < 50; i++) {
+    const line = new THREE.Mesh(geometry, lineMat);
+    line.position.set(0, 0, -i * 10);
+    scene.add(line);
+    roadMarkings.push(line);
 
-// --- Сброс камеры ---
-document.getElementById('resetCam').addEventListener('click', () => {
-    if (!model) return;
-    const box = new THREE.Box3().setFromObject(model);
-    const size = box.getSize(new THREE.Vector3()).length();
-    camera.position.set(size * 0.7, size * 0.6, size * 0.7);
-    controls.target.set(0, box.getSize(new THREE.Vector3()).y / 2, 0);
-    controls.update();
-});
+    if (i % 3 === 0) {
+      const p1 = new THREE.Mesh(pillarGeo, pillarMat);
+      p1.position.set(-ROAD_WIDTH/2 - 1, 1, -i * 10);
+      scene.add(p1);
+      roadPillars.push(p1);
 
-// --- Загрузка файла через input ---
-document.getElementById('fileInput').addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    loadModel(url);
-});
-
-// --- Drag & Drop ---
-window.addEventListener('dragover', (e) => e.preventDefault());
-window.addEventListener('drop', (e) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files[0];
-    if (file) {
-        const url = URL.createObjectURL(file);
-        loadModel(url);
+      const p2 = new THREE.Mesh(pillarGeo, pillarMat);
+      p2.position.set(ROAD_WIDTH/2 + 1, 1, -i * 10);
+      scene.add(p2);
+      roadPillars.push(p2);
     }
-});
+  }
+}
+createRoad();
 
-// --- Анимационный цикл ---
+function spawnObstacle() {
+  if (!mcqueenTemplate) return;
+  const clone = mcqueenTemplate.clone(true); 
+  
+  const lanes = [-4, 0, 4];
+  clone.position.x = lanes[Math.floor(Math.random() * lanes.length)];
+  clone.position.z = -200;
+  
+  scene.add(clone);
+  obstacles.push(clone);
+}
+
+const loader = new GLTFLoader();
+const draco = new DRACOLoader();
+draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+loader.setDRACOLoader(draco);
+
+const assets = {};
+
+function loadAsset(name, url) {
+  return new Promise((resolve, reject) => {
+    loadStatusEl.textContent = `Загрузка: ${name}...`;
+    loader.load(url, (gltf) => { assets[name] = gltf; resolve(); }, 
+    (xhr) => { if (xhr.total) loadStatusEl.textContent = `Загрузка ${name}: ${Math.round(xhr.loaded / xhr.total * 100)}%`; }, 
+    (err) => reject(err));
+  });
+}
+
+async function preload() {
+  const bar = document.getElementById('progressBar');
+  let loadedCount = 0;
+  const totalCount = 3;
+
+  try {
+    await loadAsset('ferrari', ASSETS.ferrari); loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
+    await loadAsset('denis', ASSETS.denis); loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
+    await loadAsset('mcqueen', ASSETS.mcqueen); loadedCount++; bar.style.width = (loadedCount / totalCount * 100) + '%';
+
+    document.getElementById('loader').classList.add('hide');
+    document.getElementById('start').classList.add('active');
+    prepareScene();
+  } catch (e) {
+    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>${e.message || ''}</span>`;
+  }
+}
+preload();
+
+function createFixedModel(gltfScene, targetSize, scaleByLength, faceOpposite = false) {
+  const wrapper = new THREE.Group();
+  gltfScene.position.set(0, 0, 0);
+  // Если faceOpposite = true, поворачиваем саму модель
+  gltfScene.rotation.set(0, faceOpposite ? Math.PI : 0, 0);
+  gltfScene.scale.set(1, 1, 1);
+  
+  const box = new THREE.Box3().setFromObject(gltfScene);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+
+  gltfScene.position.x = -center.x;
+  gltfScene.position.z = -center.z;
+  gltfScene.position.y = -box.min.y; 
+  wrapper.add(gltfScene);
+
+  let currentSize = scaleByLength ? Math.max(size.x, size.z) : size.y;
+  const scale = targetSize / (currentSize > 0.001 ? currentSize : 1);
+  wrapper.scale.setScalar(scale);
+  wrapper.updateMatrixWorld(true);
+  
+  return { wrapper };
+}
+
+function prepareScene() {
+  if (assets.ferrari) {
+    car = createFixedModel(assets.ferrari.scene, 4.5, true).wrapper;
+    car.visible = false;
+    scene.add(car);
+  }
+
+  if (assets.denis) {
+    denis = createFixedModel(assets.denis.scene, 1.8, false).wrapper;
+    denis.visible = false;
+    scene.add(denis);
+
+    if (assets.denis.animations && assets.denis.animations.length) {
+      denisMixer.mixer = new THREE.AnimationMixer(assets.denis.scene);
+      assets.denis.animations.forEach(clip => {
+        denisMixer.actions[clip.name] = denisMixer.mixer.clipAction(clip);
+      });
+    }
+  }
+
+  if (assets.mcqueen) {
+    // ВАЖНО: Передаем true, чтобы повернуть сам меш Маккуина на 180 градусов (навстречу)
+    mcqueenTemplate = createFixedModel(assets.mcqueen.scene, 4.5, true, true).wrapper;
+  }
+}
+
+function updateDriving(dt) {
+  if (!state.isDriving) return;
+
+  if (carSpeed < 180) carSpeed += 15 * dt;
+  speedHud.textContent = Math.round(carSpeed) + ' км/ч';
+
+  score += carSpeed * dt * 0.1;
+  scoreHud.textContent = 'Очки: ' + Math.floor(score);
+
+  const distanceMoved = carSpeed * dt * 0.5;
+  distanceLeft -= distanceMoved;
+  
+  if (distanceLeft <= 0) {
+    distanceLeft = 0;
+    triggerFinish();
+    return;
+  }
+  
+  distanceHud.innerHTML = `ДО ФИНИША: ${Math.ceil(distanceLeft)} м<div id="distanceBar"><div id="distanceFill" style="width:${(1 - distanceLeft/TARGET_DISTANCE)*100}%"></div></div>`;
+
+  const turnSpeed = carSpeed * 0.05;
+  const left = keys['ArrowLeft'] || keys['KeyA'] || touchLeft;
+  const right = keys['ArrowRight'] || keys['KeyD'] || touchRight;
+
+  if (left) carX -= turnSpeed * dt;
+  if (right) carX += turnSpeed * dt;
+
+  carX = Math.max(-ROAD_WIDTH/2 + 1.5, Math.min(ROAD_WIDTH/2 - 1.5, carX));
+  
+  const targetTilt = (right ? 1 : 0) - (left ? 1 : 0);
+  car.rotation.z += (targetTilt * 0.1 - car.rotation.z) * 0.1;
+
+  car.position.x = carX;
+  if (denis) denis.position.x = carX - 0.4;
+
+  const moveSpeed = carSpeed * 0.5;
+  
+  roadMarkings.forEach(line => {
+    line.position.z += moveSpeed * dt;
+    if (line.position.z > 10) line.position.z -= 500;
+  });
+
+  roadPillars.forEach(pillar => {
+    pillar.position.z += moveSpeed * dt;
+    if (pillar.position.z > 10) pillar.position.z -= 500;
+  });
+
+  cityLeft.children.forEach(bldg => {
+    bldg.position.z += moveSpeed * dt;
+    if (bldg.position.z > 20) bldg.position.z -= 600;
+  });
+  cityRight.children.forEach(bldg => {
+    bldg.position.z += moveSpeed * dt;
+    if (bldg.position.z > 20) bldg.position.z -= 600;
+  });
+
+  spawnTimer += dt;
+  if (spawnTimer > 1.5) {
+    spawnObstacle();
+    spawnTimer = 0;
+  }
+
+  if (invulnerableTimer > 0) {
+    invulnerableTimer -= dt;
+    car.visible = Math.floor(invulnerableTimer * 10) % 2 === 0;
+  } else {
+    car.visible = true;
+  }
+
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const obs = obstacles[i];
+    obs.position.z += moveSpeed * dt;
+
+    if (invulnerableTimer <= 0 && Math.abs(obs.position.z - car.position.z) < 3 && Math.abs(obs.position.x - carX) < 2.5) {
+      crash();
+    }
+
+    if (obs.position.z > 20) {
+      scene.remove(obs);
+      obstacles.splice(i, 1);
+    }
+  }
+
+  const shake = carSpeed > 100 ? (Math.random() - 0.5) * 0.05 : 0;
+  camera.position.x = carX + shake;
+  camera.position.y = 4 + shake;
+  camera.lookAt(carX, 1, -10);
+}
+
+function crash() {
+  crashes++;
+  invulnerableTimer = 2.0;
+  carSpeed = Math.max(50, carSpeed - 60);
+  
+  for (let i = obstacles.length - 1; i >= 0; i--) {
+    const obs = obstacles[i];
+    if (Math.abs(obs.position.z - car.position.z) < 4) {
+      scene.remove(obs);
+      obstacles.splice(i, 1);
+    }
+  }
+
+  scene.background = new THREE.Color(0xff0000);
+  setTimeout(() => scene.background = new THREE.Color(0x0a0a1a), 150);
+}
+
 const clock = new THREE.Clock();
 function animate() {
-    requestAnimationFrame(animate);
-    const delta = clock.getDelta();
-    if (mixer) mixer.update(delta);
-    controls.update();
-    renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  
+  if (denisMixer.mixer) denisMixer.mixer.update(dt);
+  updateDriving(dt);
+
+  if (denis && !state.isDriving) {
+    if (denis.position.y < DENIS_Y) denis.position.y = DENIS_Y;
+  }
+
+  renderer.render(scene, camera);
 }
 animate();
 
-// --- Ресайз ---
-window.addEventListener('resize', () => {
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight);
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
 });
 
-// --- Загрузка модели по умолчанию (можно убрать) ---
-// loadModel('https://threejs.org/examples/models/gltf/RobotExpressive/RobotExpressive.glb');
+const vnEl = document.getElementById('vn');
+const speakerEl = document.getElementById('speaker');
+const textEl = document.getElementById('text');
+const choicesEl = document.getElementById('choices');
+
+function typeText(text, speed = 25) {
+  state.typing = true; state.fullText = text; textEl.textContent = '';
+  let i = 0; clearInterval(state.typeTimer);
+  state.typeTimer = setInterval(() => {
+    textEl.textContent = text.slice(0, ++i);
+    if (i >= text.length) { clearInterval(state.typeTimer); state.typing = false; document.getElementById('hint').style.opacity = '1'; }
+  }, speed);
+}
+
+function finishTyping() {
+  if (state.typing) {
+    clearInterval(state.typeTimer); textEl.textContent = state.fullText;
+    state.typing = false; document.getElementById('hint').style.opacity = '1';
+  }
+}
+
+function showDialog({ speaker, text, onNext }) {
+  state.scene = 'dialog'; vnEl.classList.add('active'); speakerEl.textContent = speaker || '';
+  choicesEl.innerHTML = ''; typeText(text);
+  state.onAdvance = () => {
+    if (state.typing) { finishTyping(); return; }
+    if (onNext) onNext();
+  };
+}
+
+function showChoices(options) {
+  state.scene = 'choice'; vnEl.classList.add('active'); document.getElementById('hint').style.opacity = '0'; choicesEl.innerHTML = '';
+  options.forEach((opt, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'choice'; btn.textContent = (idx + 1) + '. ' + opt.text;
+    btn.onclick = (e) => { e.stopPropagation(); choicesEl.innerHTML = ''; opt.onSelect(); };
+    choicesEl.appendChild(btn);
+  });
+}
+
+vnEl.addEventListener('click', () => { if (state.scene === 'dialog' && state.onAdvance) state.onAdvance(); });
+
+function moveCamera(toPos, toLook, duration, onComplete) {
+  const fromPos = camera.position.clone();
+  const start = performance.now();
+  const durMs = duration * 1000;
+  function tick() {
+    const t = Math.min(1, (performance.now() - start) / durMs);
+    const k = t * t * (3 - 2 * t);
+    camera.position.lerpVectors(fromPos, toPos, k);
+    camera.lookAt(toLook);
+    if (t < 1) requestAnimationFrame(tick);
+    else if (onComplete) onComplete();
+  }
+  tick();
+}
+
+const cineEl = document.getElementById('cine');
+const cineCaption = document.getElementById('cineCaption');
+
+function runCutscene({ setup, cameraPos, lookAt, caption, duration, onComplete }) {
+  state.scene = 'cutscene'; vnEl.classList.remove('active');
+  cineEl.classList.add('active'); cineEl.classList.remove('show');
+  cineCaption.textContent = caption || ''; cineCaption.classList.remove('show');
+
+  if (setup) setup();
+  setTimeout(() => cineCaption.classList.add('show'), 300);
+
+  const finish = () => {
+    cineEl.classList.remove('active'); cineCaption.classList.remove('show');
+    if (onComplete) onComplete();
+  };
+
+  if (cameraPos && lookAt) moveCamera(cameraPos, lookAt, duration, finish);
+  else setTimeout(finish, duration * 1000);
+}
+
+function setDenisAnimation(animName, play = true, time = 0) {
+  if (!denisMixer.mixer) return;
+  Object.values(denisMixer.actions).forEach(a => a.stop());
+  const action = denisMixer.actions[animName];
+  if (action) {
+    action.reset();
+    action.setLoop(THREE.LoopRepeat);
+    action.play();
+    action.timeScale = play ? 1 : 0;
+    action.time = time;
+  }
+}
+
+function startGame() {
+  document.getElementById('start').classList.remove('active');
+  
+  if (denis) {
+    denis.visible = true;
+    denis.scale.setScalar(DENIS_SCALE);
+    denis.position.set(5, DENIS_Y, 3); 
+    denis.rotation.y = -1.5; 
+    setDenisAnimation(ANIM_IDLE, false, 0.5);
+  }
+  if (car) {
+    car.visible = true;
+    car.position.set(0, 0, 0);
+  }
+
+  runCutscene({
+    caption: 'Ночь. Пустой гараж. Денис и Ferrari.',
+    duration: 5,
+    cameraPos: new THREE.Vector3(8, 3, 8), 
+    lookAt: new THREE.Vector3(2, 1, 1),
+    onComplete: () => {
+      showDialog({
+        speaker: 'Денис',
+        text: 'Она стоит здесь уже три года. Кто-то должен был её забрать.',
+        onNext: () => {
+          showDialog({
+            speaker: 'Денис',
+            text: 'Сегодня — последняя гонка. Или последний шанс.',
+            onNext: () => {
+              showChoices([
+                { text: 'Сесть за руль и уехать', onSelect: () => cinematicEntry() },
+                { text: 'Осмотреть двигатель', onSelect: () => pathInspect() }
+              ]);
+            }
+          });
+        }
+      });
+    }
+  });
+}
+
+function cinematicEntry() {
+  runCutscene({
+    caption: 'Денис направляется к машине...',
+    duration: 3,
+    cameraPos: new THREE.Vector3(6, 2, 6),
+    lookAt: new THREE.Vector3(2, 1, 1),
+    setup: () => {
+      setDenisAnimation(ANIM_WALK, true);
+      denis.position.set(3, DENIS_Y, 2);
+      denis.rotation.y = -Math.PI / 2;
+    },
+    onComplete: () => {
+      runCutscene({
+        caption: 'Трюк прямо в окно!',
+        duration: 1.5,
+        cameraPos: new THREE.Vector3(3, 2, 4),
+        lookAt: new THREE.Vector3(0, 1, 0),
+        setup: () => {
+          setDenisAnimation(ANIM_FLIP, true);
+          denis.position.set(0.5, DENIS_Y, 0);
+          denis.rotation.y = -Math.PI / 2;
+        },
+        onComplete: () => {
+          denis.position.set(-0.4, DENIS_Y - 0.6, 0.2); 
+          denis.rotation.y = Math.PI; 
+          setDenisAnimation(ANIM_IDLE, false, 0.5);
+          
+          denis.traverse((child) => {
+            if (child.isBone) {
+              const name = child.name.toLowerCase();
+              if (name.includes('upperleg') || name.includes('thigh')) child.rotation.x -= 1.4; 
+              if (name.includes('lowerleg') || name.includes('calf') || name.includes('shin')) child.rotation.x += 1.5;
+            }
+          });
+          
+          startDriving();
+        }
+      });
+    }
+  });
+}
+
+function startDriving() {
+  moveCamera(new THREE.Vector3(0, 4, 12), new THREE.Vector3(0, 1, 0), 2, () => {
+    state.isDriving = true;
+    hud.classList.add('active');
+    mobileControls.classList.add('active');
+    carSpeed = 50;
+
+    showDialog({
+      speaker: 'Денис',
+      text: 'Поехали!',
+      onNext: () => {
+        showDialog({
+          speaker: 'Неизвестный в наушнике',
+          text: 'Денис, за тобой хвост! Это Маккуины из службы безопасности. Не дай им догнать!',
+          onNext: () => {
+            // УБИРАЕМ ВСПЛЫВАЮЩИЙ ТЕКСТ ВО ВРЕМЯ ИГРЫ
+            vnEl.classList.remove('active');
+            state.scene = 'gameplay';
+          }
+        });
+      }
+    });
+  });
+}
+
+const keys = {};
+let touchLeft = false;
+let touchRight = false;
+
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup', e => keys[e.code] = false);
+
+document.getElementById('btnLeft').addEventListener('touchstart', (e) => { e.preventDefault(); touchLeft = true; });
+document.getElementById('btnLeft').addEventListener('touchend', () => { touchLeft = false; });
+document.getElementById('btnRight').addEventListener('touchstart', (e) => { e.preventDefault(); touchRight = true; });
+document.getElementById('btnRight').addEventListener('touchend', () => { touchRight = false; });
+
+function pathInspect() {
+  if (denis) {
+    denis.position.set(0, DENIS_Y, 3.5); 
+    denis.rotation.y = Math.PI; 
+    setDenisAnimation(ANIM_IDLE, false, 0.5);
+  }
+  runCutscene({
+    caption: 'Капот поднимается. Пахнет маслом и старым бензином.',
+    duration: 5,
+    cameraPos: new THREE.Vector3(4, 2, 6),
+    lookAt: new THREE.Vector3(0, 1, 1.5),
+    onComplete: () => {
+      showDialog({
+        speaker: 'Денис',
+        text: 'Двигатель в порядке. Но что-то не так с проводкой.',
+        onNext: () => endGame('ОТКАЗ', 'Ты нашёл записку. Но время упущено.')
+      });
+    }
+  });
+}
+
+// --- ГЛАВА 2: ПРОДОЛЖЕНИЕ СЮЖЕТА ---
+function triggerFinish() {
+  state.isDriving = false;
+  carSpeed = 0;
+  
+  // Очищаем препятствия
+  obstacles.forEach(obs => scene.remove(obs));
+  obstacles = [];
+
+  if (crashes === 0) {
+    runCutscene({
+      caption: 'Идеальная езда. Ты добираешься до места.',
+      duration: 3,
+      cameraPos: new THREE.Vector3(0, 3, 8),
+      lookAt: new THREE.Vector3(0, 1, 0),
+      onComplete: () => {
+        showDialog({
+          speaker: 'Денис',
+          text: 'Ни одной царапины. Машина в идеальном состоянии. Где заказчик?',
+          onNext: () => nextChapter('Идеальный финиш.')
+        });
+      }
+    });
+  } else if (crashes <= 3) {
+    runCutscene({
+      caption: 'Пара вмятин, но мы на месте.',
+      duration: 3,
+      cameraPos: new THREE.Vector3(0, 3, 8),
+      lookAt: new THREE.Vector3(0, 1, 0),
+      onComplete: () => {
+        showDialog({
+          speaker: 'Денис',
+          text: 'Машина побита, но доехала. Могло быть хуже.',
+          onNext: () => nextChapter('Хороший финиш.')
+        });
+      }
+    });
+  } else {
+    runCutscene({
+      caption: 'Машина еле дышит.',
+      duration: 3,
+      cameraPos: new THREE.Vector3(0, 3, 8),
+      lookAt: new THREE.Vector3(0, 1, 0),
+      onComplete: () => {
+        showDialog({
+          speaker: 'Денис',
+          text: 'Я её почти уничтожил...',
+          onNext: () => nextChapter('Плохой финиш.')
+        });
+      }
+    });
+  }
+}
+
+// Сюжетный поворот
+function nextChapter(finishState) {
+  // Убираем HUD
+  hud.classList.remove('active');
+  mobileControls.classList.remove('active');
+
+  // Катсцена: появляется заказчик
+  runCutscene({
+    caption: 'Финиш. Темный переулок. Никого нет...',
+    duration: 4,
+    cameraPos: new THREE.Vector3(0, 2, 6),
+    lookAt: new THREE.Vector3(0, 1, 0),
+    setup: () => {
+      // Телепортируем Дениса из машины наружу (чтобы он поговорил)
+      denis.position.set(-1.5, DENIS_Y, 2);
+      denis.rotation.y = 0.5;
+      setDenisAnimation(ANIM_IDLE, false, 0.5);
+    },
+    onComplete: () => {
+      showDialog({
+        speaker: 'Денис',
+        text: 'Я на месте. ' + finishState + ' Но здесь никого нет.',
+        onNext: () => {
+          showDialog({
+            speaker: 'Неизвестный',
+            text: '«Это не финиш, Денис. Это проверка».',
+            onNext: () => {
+              showDialog({
+                speaker: 'Денис',
+                text: 'Кто ты? Зачем я гнал машину через весь город?',
+                onNext: () => {
+                  showDialog({
+                    speaker: 'Неизвестный',
+                    text: '«Мне нужно было проверить, сможешь ли ты доставить груз. И ты справился. В следующей главе я расскажу, что на самом деле в багажнике твоей Ferrari...».',
+                    onNext: () => {
+                      showDialog({
+                        speaker: 'Глава 2',
+                        text: 'ПРОДОЛЖЕНИЕ СЛЕДУЕТ...\n\n(В следующей главе мы узнаем, что находится в багажнике и почему за Денисом охотятся).\n\nОбновите страницу, чтобы сыграть заново.',
+                        onNext: () => location.reload()
+                      });
+                    }
+                  });
+                }
+              });
+            }
+          });
+        }
+      });
+    }
+  });
+}
+
+document.getElementById('startBtn').addEventListener('click', startGame);
 </script>
 </body>
 </html>
