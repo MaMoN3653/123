@@ -15,7 +15,6 @@
   #vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
     background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.8) 100%)}
 
-  /* Кнопки управления для мобилки */
   #mobileControls{position:absolute;bottom:20px;left:0;right:0;z-index:10;display:none;
     justify-content:space-between;padding:0 20px;pointer-events:none}
   #mobileControls.active{display:flex}
@@ -132,7 +131,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const ASSETS = { ferrari: 'ferrari.glb?v=5', denis: 'denis.glb?v=5' };
+const ASSETS = { ferrari: 'ferrari.glb', denis: 'denis.glb' };
 const DENIS_SCALE = 1.7;
 const DENIS_Y = 0.6;
 const DENIS_IDLE_ANIM = "turn 90 right";
@@ -145,24 +144,23 @@ let denis = null;
 const denisMixer = { mixer: null, actions: {} };
 
 let carSpeed = 0;
-const MAX_SPEED = 200; // км/ч
-let carX = 0; // Позиция машины по X
 const ROAD_WIDTH = 12;
+let carX = 0;
 
-// Окружение для трассы
 let roadMarkings = [];
 let roadPillars = [];
 
 const container = document.getElementById('three');
 const speedHud = document.getElementById('speedHud');
 const mobileControls = document.getElementById('mobileControls');
+const loadStatusEl = document.getElementById('loadStatus');
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0a1a); // Ночное небо
-scene.fog = new THREE.FogExp2(0x0a0a1a, 0.015); // Туман для скорости
+scene.background = new THREE.Color(0x0a0a1a); 
+scene.fog = new THREE.FogExp2(0x0a0a1a, 0.015);
 
 const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 2000);
-camera.position.set(0, 4, 12); // Камера сзади
+camera.position.set(0, 4, 12);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -170,20 +168,17 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
 container.appendChild(renderer.domElement);
 
-// Свет для трассы
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.add(new THREE.HemisphereLight(0x4455ff, 0x111122, 0.6));
 
+scene.add(new THREE.HemisphereLight(0x4455ff, 0x111122, 0.6));
 const moonLight = new THREE.DirectionalLight(0x8899ff, 1.5);
 moonLight.position.set(-20, 30, 10);
 moonLight.castShadow = true;
 scene.add(moonLight);
 
-// Земля (заменим на асфальт)
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(1000, 1000),
   new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 1 })
@@ -193,7 +188,6 @@ ground.position.y = -0.1;
 ground.receiveShadow = true;
 scene.add(ground);
 
-// Разметка дороги
 function createRoad() {
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x333333 });
   const pillarMat = new THREE.MeshStandardMaterial({ color: 0xff8800, emissive: 0xff4400 });
@@ -201,13 +195,11 @@ function createRoad() {
   const pillarGeo = new THREE.CylinderGeometry(0.1, 0.1, 2, 8);
 
   for (let i = 0; i < 50; i++) {
-    // Центральная линия
     const line = new THREE.Mesh(geometry, lineMat);
     line.position.set(0, 0, -i * 10);
     scene.add(line);
     roadMarkings.push(line);
 
-    // Столбы по бокам
     if (i % 3 === 0) {
       const p1 = new THREE.Mesh(pillarGeo, pillarMat);
       p1.position.set(-ROAD_WIDTH/2 - 1, 1, -i * 10);
@@ -232,20 +224,33 @@ const assets = {};
 
 function loadAsset(name, url) {
   return new Promise((resolve, reject) => {
-    loader.load(url, (gltf) => { assets[name] = gltf; resolve(); }, undefined, reject);
+    loadStatusEl.textContent = `Загрузка: ${name}...`;
+    loader.load(url, (gltf) => { 
+      assets[name] = gltf; 
+      resolve(); 
+    }, (xhr) => {
+      if (xhr.total) loadStatusEl.textContent = `Загрузка ${name}: ${Math.round(xhr.loaded / xhr.total * 100)}%`;
+    }, (err) => {
+      console.error(err);
+      reject(err);
+    });
   });
 }
 
 async function preload() {
-  document.getElementById('loadStatus').textContent = "Загрузка моделей...";
+  const bar = document.getElementById('progressBar');
   try {
     await loadAsset('ferrari', ASSETS.ferrari);
+    bar.style.width = '50%';
+    await new Promise(r => setTimeout(r, 300));
     await loadAsset('denis', ASSETS.denis);
+    bar.style.width = '100%';
+    
     document.getElementById('loader').classList.add('hide');
     document.getElementById('start').classList.add('active');
     prepareScene();
   } catch (e) {
-    document.getElementById('loadStatus').textContent = "Ошибка загрузки";
+    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка!<br>Проверьте консоль (F12).<br>${e.message || ''}</span>`;
   }
 }
 preload();
@@ -297,18 +302,12 @@ function prepareScene() {
   }
 }
 
-// Логика езды
 function updateDriving(dt) {
   if (!state.isDriving) return;
 
-  // Автоматический разгон до 160 км/ч
-  if (carSpeed < 160) {
-    carSpeed += 20 * dt;
-  }
-  
+  if (carSpeed < 160) carSpeed += 20 * dt;
   speedHud.textContent = Math.round(carSpeed) + ' км/ч';
 
-  // Управление влево/вправо
   const turnSpeed = carSpeed * 0.05;
   const leftPressed = keys['ArrowLeft'] || keys['KeyA'] || touchLeft;
   const rightPressed = keys['ArrowRight'] || keys['KeyD'] || touchRight;
@@ -316,18 +315,14 @@ function updateDriving(dt) {
   if (leftPressed) carX -= turnSpeed * dt;
   if (rightPressed) carX += turnSpeed * dt;
 
-  // Ограничение по дороге
   carX = Math.max(-ROAD_WIDTH/2 + 1, Math.min(ROAD_WIDTH/2 - 1, carX));
   
-  // Наклон машины при повороте
   const targetTilt = (rightPressed ? 1 : 0) - (leftPressed ? 1 : 0);
   car.rotation.z += (targetTilt * 0.1 - car.rotation.z) * 0.1;
 
-  // Обновляем позицию
   car.position.x = carX;
-  if (denis) denis.position.x = carX + 0.3; // Денис внутри машины чуть смещен
+  if (denis) denis.position.x = carX + 0.3;
 
-  // Двигаем мир навстречу (эффект скорости)
   const moveSpeed = carSpeed * 0.5;
   
   roadMarkings.forEach(line => {
@@ -340,7 +335,6 @@ function updateDriving(dt) {
     if (pillar.position.z > 10) pillar.position.z -= 500;
   });
 
-  // Тряска камеры на скорости
   const shake = carSpeed > 100 ? (Math.random() - 0.5) * 0.05 : 0;
   camera.position.x = carX + shake;
   camera.position.y = 4 + shake;
@@ -369,7 +363,6 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// --- ЛОГИКА НОВЕЛЛЫ ---
 const vnEl = document.getElementById('vn');
 const speakerEl = document.getElementById('speaker');
 const textEl = document.getElementById('text');
@@ -500,11 +493,9 @@ function startGame() {
   });
 }
 
-// --- РЕЖИМ ЕЗДЫ ---
 function startDriving() {
-  // Катсцена посадки в машину
   if (denis) {
-    denis.position.set(0.3, DENIS_Y - 0.2, 0); // Сажаем в машину
+    denis.position.set(0.3, DENIS_Y - 0.2, 0); 
     denis.rotation.y = 0;
     setDenisAnimation(DENIS_IDLE_ANIM, false);
   }
@@ -513,14 +504,12 @@ function startDriving() {
     state.isDriving = true;
     speedHud.classList.add('active');
     mobileControls.classList.add('active');
-    carSpeed = 50; // Начальная скорость
+    carSpeed = 50;
 
-    // Включаем газ
     showDialog({
       speaker: 'Денис',
       text: 'Поехали.',
       onNext: () => {
-        // Скрываем диалог и отпускаем управление
         vnEl.classList.remove('active');
         state.scene = 'gameplay';
       }
@@ -528,7 +517,6 @@ function startDriving() {
   });
 }
 
-// Управление
 const keys = {};
 let touchLeft = false;
 let touchRight = false;
@@ -541,7 +529,6 @@ document.getElementById('btnLeft').addEventListener('touchend', () => { touchLef
 document.getElementById('btnRight').addEventListener('touchstart', (e) => { e.preventDefault(); touchRight = true; });
 document.getElementById('btnRight').addEventListener('touchend', () => { touchRight = false; });
 
-// Ветка осмотра (осталась как была)
 function pathInspect() {
   if (denis) {
     denis.position.set(0, DENIS_Y, 3.5); 
