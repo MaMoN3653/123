@@ -27,7 +27,7 @@
   #loader h2{color:var(--gold);letter-spacing:2px;margin:0}
   #progressWrap{width:min(80vw,400px);height:6px;background:#222;border-radius:3px;overflow:hidden}
   #progressBar{height:100%;width:0%;background:var(--gold);transition:width .2s}
-  #loadStatus{font-size:14px;color:#9aa4b2;min-height:1.2em}
+  #loadStatus{font-size:14px;color:#9aa4b2;min-height:1.2em;text-align:center;max-width:80vw}
 
   #start{position:absolute;inset:0;z-index:50;display:none;flex-direction:column;
     align-items:center;justify-content:center;gap:20px;background:radial-gradient(circle at 50% 40%,#1a1f2e,#05070c)}
@@ -74,10 +74,9 @@
   <div id="three"></div>
   <div id="vignette"></div>
   
-  <!-- Пульт управления Денисом -->
   <div id="debug">
     <label>Размер Дениса (Масштаб): <span id="valScale">1.0</span></label>
-    <input type="range" id="scaleSlider" min="0.05" max="1.0" step="0.05" value="0.15">
+    <input type="range" id="scaleSlider" min="0.01" max="1.0" step="0.01" value="0.15">
     
     <label>Высота над полом (Y): <span id="valY">0.0</span></label>
     <input type="range" id="ySlider" min="-2.0" max="2.0" step="0.1" value="0.0">
@@ -131,13 +130,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const ASSETS = { ferrari: 'ferrari.glb', denis: 'denis.glb' };
+// ДОБАВЛЕН ?v=1, ЧТОБЫ СБРОСИТЬ КЭШ БРАУЗЕРА
+const ASSETS = { 
+  ferrari: 'ferrari.glb?v=1', 
+  denis: 'denis.glb?v=1' 
+};
 
 const state = { scene: 'idle', typing: false, fullText: '', typeTimer: null, onAdvance: null };
 
 let car = null;
 let denis = null;
-let denisOriginalSize = 0; // Запоминаем изначальный размер
 const denisMixer = { mixer: null, actions: [], clips: [] };
 
 const container = document.getElementById('three');
@@ -147,6 +149,7 @@ const ySlider = document.getElementById('ySlider');
 const valScale = document.getElementById('valScale');
 const valY = document.getElementById('valY');
 const denisSizeText = document.getElementById('denisSizeText');
+const loadStatusEl = document.getElementById('loadStatus');
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x05070c);
@@ -198,39 +201,52 @@ const assets = {};
 
 function loadAsset(name, url) {
   return new Promise((resolve, reject) => {
-    loader.load(url, (gltf) => { assets[name] = gltf; resolve(); }, undefined, reject);
+    loadStatusEl.textContent = 'Скачивание: ' + name + '...';
+    loader.load(url, (gltf) => {
+      assets[name] = gltf;
+      resolve();
+    }, (xhr) => {
+      if (xhr.total) {
+        loadStatusEl.textContent = `Загрузка ${name}: ${Math.round(xhr.loaded / xhr.total * 100)}%`;
+      } else {
+        loadStatusEl.textContent = `Загрузка ${name}: ${(xhr.loaded / 1024 / 1024).toFixed(1)} МБ`;
+      }
+    }, (err) => {
+      console.error("Ошибка", name, err);
+      reject(err);
+    });
   });
 }
 
 async function preload() {
   const bar = document.getElementById('progressBar');
-  const status = document.getElementById('loadStatus');
-  const total = Object.keys(ASSETS).length;
+  const total = 2;
   let loaded = 0;
 
-  const update = (msg) => {
-    loaded++;
-    bar.style.width = Math.round(loaded / total * 100) + '%';
-    status.textContent = msg + ' (' + loaded + '/' + total + ')';
-  };
+  try {
+    // Грузим по очереди с паузой для мобилок
+    await loadAsset('ferrari', ASSETS.ferrari);
+    loaded++; bar.style.width = '50%';
+    await new Promise(r => setTimeout(r, 500)); // Пауза
 
-  for (const [name, url] of Object.entries(ASSETS)) {
-    status.textContent = 'Загрузка: ' + name + '...';
-    try {
-      await loadAsset(name, url);
-      update('Загружено: ' + name);
-    } catch (e) {
-      console.warn('Ошибка', url, e);
-      loaded++; bar.style.width = Math.round(loaded / total * 100) + '%';
-    }
+    await loadAsset('denis', ASSETS.denis);
+    loaded++; bar.style.width = '100%';
+    
+    document.getElementById('loader').classList.add('hide');
+    document.getElementById('start').classList.add('active');
+    prepareScene();
+  } catch (e) {
+    loadStatusEl.innerHTML = `<span style="color:#f66">Ошибка загрузки!<br>${e.message || ''}</span>`;
+    // Через 3 секунды всё равно запускаем, чтобы не висло
+    setTimeout(() => {
+      document.getElementById('loader').classList.add('hide');
+      document.getElementById('start').classList.add('active');
+      prepareScene();
+    }, 3000);
   }
 }
 
-preload().then(() => {
-  document.getElementById('loader').classList.add('hide');
-  document.getElementById('start').classList.add('active');
-  prepareScene();
-});
+preload();
 
 function createFixedModel(gltfScene, targetSize, scaleByLength) {
   const wrapper = new THREE.Group();
@@ -253,7 +269,7 @@ function createFixedModel(gltfScene, targetSize, scaleByLength) {
   wrapper.scale.setScalar(scale);
   wrapper.updateMatrixWorld(true);
   
-  return { wrapper, size: size };
+  return { wrapper };
 }
 
 function prepareScene() {
@@ -267,7 +283,6 @@ function prepareScene() {
   if (assets.denis) {
     const result = createFixedModel(assets.denis.scene, 1.8, false);
     denis = result.wrapper;
-    denisOriginalSize = result.size.y; // Сохраняем изначальный размер
     denis.visible = false;
     scene.add(denis);
 
@@ -279,14 +294,13 @@ function prepareScene() {
   }
 }
 
-// Привязка ползунков
+// Слушатели ползунков
 scaleSlider.addEventListener('input', (e) => {
   if (!denis) return;
   const val = parseFloat(e.target.value);
   denis.scale.setScalar(val);
   valScale.textContent = val.toFixed(2);
   
-  // Пересчитываем реальный размер после масштаба
   denis.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(denis);
   const h = box.getSize(new THREE.Vector3()).y;
@@ -417,21 +431,17 @@ function playDenisAnim(index) {
 
 function startGame() {
   document.getElementById('start').classList.remove('active');
-  debugEl.style.display = 'block'; // Включаем пульт управления
+  debugEl.style.display = 'block';
   
   if (denis) {
     denis.visible = true;
-    denis.position.set(3.5, 0, 1.5); 
-    // Начальный масштаб из ползунка
+    denis.position.set(3.5, parseFloat(ySlider.value), 1.5); 
     denis.scale.setScalar(parseFloat(scaleSlider.value));
-    denis.position.y = parseFloat(ySlider.value);
     denis.rotation.y = -1.0; 
     playDenisAnim(0);
     
-    // Инициализируем ползунок правильным значением
-    denis.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(denis);
-    denisSizeText.textContent = box.getSize(new THREE.Vector3()).y.toFixed(2);
+    // Симулируем событие, чтобы обновить текст
+    scaleSlider.dispatchEvent(new Event('input'));
   }
   if (car) {
     car.visible = true;
